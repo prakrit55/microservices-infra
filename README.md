@@ -6,7 +6,7 @@ A production-ready microservices platform built with **Go**, **HTMX + React 18**
 
 ## Architecture Overview
 
-![AWS Architecture Diagram](docs\aws-architecture.png)
+![AWS Architecture Diagram](docs/aws-architecture.png)
 
 ```mermaid
 flowchart TB
