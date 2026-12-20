@@ -7,9 +7,10 @@ ecr_repository_name  = "enterprise-repo"
 create_oidc_provider = true
 
 # Existing VPC & IGW
-vpc_id              = "vpc-048ba1bc4b6c6e43c"
-internet_gateway_id = "igw-0fa5d87c44372663f"
-public_subnet_cidrs = ["10.0.1.0/24", "10.0.2.0/24"]
+vpc_id               = "vpc-048ba1bc4b6c6e43c"
+internet_gateway_id  = "igw-0fa5d87c44372663f"
+public_subnet_cidrs  = ["10.0.1.0/24", "10.0.2.0/24"]
+private_subnet_cidrs = ["10.0.10.0/24", "10.0.11.0/24"]
 
 # ECS (Rolling Update)
 desired_count            = 1
@@ -22,11 +23,6 @@ container_environment    = "development"
 
 # SSM Parameter Store
 ssm_parameter_prefix = "/enterprise/dev"
-
-# SonarQube EC2 via ALB
-enable_sonarqube        = true
-sonarqube_instance_type = "t3.medium"
-sonarqube_alb_port      = 9000
 
 # Route 53 DNS & ACM
 enable_dns      = true

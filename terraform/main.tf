@@ -52,55 +52,21 @@ module "security" {
 module "networking" {
   source = "./modules/networking"
 
-  project_name        = "${var.project_name}-${var.environment}"
-  vpc_id              = var.vpc_id
-  internet_gateway_id = var.internet_gateway_id
-  public_subnet_cidrs = var.public_subnet_cidrs
-  container_port      = var.container_port
-  enable_sonarqube    = var.enable_sonarqube
-  sonarqube_alb_port  = var.sonarqube_alb_port
-}
-
-# -----------------------------------------------------------------------------
-# ECS Module (Rolling for Dev, CodeDeploy Blue/Green for Prod)
-# -----------------------------------------------------------------------------
-module "ecs" {
-  source = "./modules/ecs"
-
-  project_name                  = var.project_name
-  environment                   = var.environment
-  aws_region                    = var.aws_region
-  container_port                = var.container_port
-  deployment_config_name        = var.deployment_config_name
-  vpc_id                        = module.networking.vpc_id
-  public_subnet_ids             = module.networking.public_subnet_ids
-  alb_arn                       = module.networking.alb_arn
-  alb_arn_suffix                = module.networking.alb_arn_suffix
-  ecs_tasks_sg_id               = module.networking.ecs_tasks_sg_id
-  ecs_task_execution_role_arn   = module.security.ecs_task_execution_role_arn
-  ecs_task_execution_role_name  = module.security.ecs_task_execution_role_name
-  ecs_task_role_arn             = module.security.ecs_task_role_arn
-  codedeploy_role_arn           = module.security.codedeploy_role_arn
-  desired_count                 = var.desired_count
-  network_mode                  = var.network_mode
-  requires_compatibilities      = var.requires_compatibilities
-  task_cpu                      = var.task_cpu
-  task_memory                   = var.task_memory
-  alb_port                      = var.alb_port
-  alb_test_port                 = var.alb_test_port
-  container_environment         = var.container_environment
-  db_password_parameter_arn     = module.security.db_password_parameter_arn
-  api_key_parameter_arn         = module.security.api_key_parameter_arn
-  acm_certificate_arn           = var.enable_dns ? module.dns[0].acm_certificate_arn : ""
-  blue_termination_action       = var.blue_termination_action
-  blue_termination_wait_minutes = var.blue_termination_wait_minutes
+  project_name         = "${var.project_name}-${var.environment}"
+  aws_region           = var.aws_region
+  vpc_id               = var.vpc_id
+  internet_gateway_id  = var.internet_gateway_id
+  public_subnet_cidrs  = var.public_subnet_cidrs
+  private_subnet_cidrs = var.private_subnet_cidrs
+  container_port       = var.container_port
+  catalog_port         = var.catalog_port
+  orders_port          = var.orders_port
 }
 
 # -----------------------------------------------------------------------------
 # Route 53 DNS & ACM Certificate (dev.prakriti.website / prod.prakriti.website)
 # -----------------------------------------------------------------------------
 module "dns" {
-  count  = var.enable_dns ? 1 : 0
   source = "./modules/dns"
 
   domain_name     = var.domain_name
@@ -111,17 +77,94 @@ module "dns" {
 }
 
 # -----------------------------------------------------------------------------
-# SonarQube EC2 Instance (Exposed via ALB)
+# RDS PostgreSQL Database (Private Subnets, Encrypted, Secrets Manager)
 # -----------------------------------------------------------------------------
-# module "sonarqube" {
-#   count  = var.enable_sonarqube ? 1 : 0
-#   source = "./modules/sonarqube"
+module "database" {
+  source = "./modules/database"
 
-#   project_name       = "${var.project_name}-${var.environment}"
-#   vpc_id             = module.networking.vpc_id
-#   public_subnet_id   = module.networking.public_subnet_ids[0]
-#   alb_arn            = module.networking.alb_arn
-#   alb_sg_id          = module.networking.alb_sg_id
-#   instance_type      = var.sonarqube_instance_type
-#   sonarqube_alb_port = var.sonarqube_alb_port
-# }
+  project_name       = var.project_name
+  environment        = var.environment
+  private_subnet_ids = module.networking.private_subnet_ids
+  rds_sg_id          = module.networking.rds_sg_id
+}
+
+# -----------------------------------------------------------------------------
+# Private Backend Microservices (Private Subnets, Internal ALB, API Gateway)
+# -----------------------------------------------------------------------------
+module "backend_microservices" {
+  source = "./modules/backend_microservices"
+
+  project_name                  = var.project_name
+  environment                   = var.environment
+  aws_region                    = var.aws_region
+  vpc_id                        = module.networking.vpc_id
+  private_subnet_ids            = module.networking.private_subnet_ids
+  internal_alb_arn              = module.networking.internal_alb_arn
+  backend_ecs_tasks_sg_id       = module.networking.backend_ecs_tasks_sg_id
+  ecs_task_execution_role_arn   = module.security.ecs_task_execution_role_arn
+  ecs_task_execution_role_name  = module.security.ecs_task_execution_role_name
+  ecs_task_role_arn             = module.security.ecs_task_role_arn
+  codedeploy_role_arn           = module.security.codedeploy_role_arn
+  deployment_config_name        = var.deployment_config_name
+  alb_test_port                 = var.alb_test_port
+  blue_termination_action       = var.blue_termination_action
+  blue_termination_wait_minutes = var.blue_termination_wait_minutes
+  db_host                       = module.database.db_address
+  db_port                       = module.database.db_port
+  db_name                       = module.database.db_name
+  db_master_user_secret_arn     = module.database.db_master_user_secret_arn
+  api_key_parameter_arn         = module.security.api_key_parameter_arn
+  catalog_image                 = var.catalog_image
+  orders_image                  = var.orders_image
+  catalog_port                  = var.catalog_port
+  orders_port                   = var.orders_port
+  desired_count                 = var.desired_count
+  task_cpu                      = var.task_cpu
+  task_memory                   = var.task_memory
+  catalog_cpu                   = var.catalog_cpu
+  catalog_memory                = var.catalog_memory
+  catalog_desired_count         = var.catalog_desired_count
+  orders_cpu                    = var.orders_cpu
+  orders_memory                 = var.orders_memory
+  orders_desired_count          = var.orders_desired_count
+}
+
+# -----------------------------------------------------------------------------
+# API Gateway v2 + VPC Link (Routes Traffic to Private Internal ALB)
+# -----------------------------------------------------------------------------
+module "apigateway" {
+  source = "./modules/apigateway"
+
+  project_name              = var.project_name
+  environment               = var.environment
+  private_subnet_ids        = module.networking.private_subnet_ids
+  vpc_link_sg_id            = module.networking.vpc_link_sg_id
+  internal_alb_listener_arn = module.backend_microservices.internal_alb_listener_arn
+  api_domain_name           = module.dns.api_fqdn
+}
+
+# -----------------------------------------------------------------------------
+# Frontend ECS Service (Public Subnets, Same Cluster, Public ALB)
+# -----------------------------------------------------------------------------
+module "frontend_ecs" {
+  source = "./modules/frontend_ecs"
+
+  project_name                = var.project_name
+  environment                 = var.environment
+  aws_region                  = var.aws_region
+  vpc_id                      = module.networking.vpc_id
+  public_subnet_ids           = module.networking.public_subnet_ids
+  alb_arn                     = module.networking.alb_arn
+  alb_port                    = var.alb_port
+  acm_certificate_arn         = module.dns.acm_certificate_arn
+  ecs_tasks_sg_id             = module.networking.ecs_tasks_sg_id
+  ecs_cluster_id              = module.backend_microservices.ecs_cluster_id
+  ecs_task_execution_role_arn = module.security.ecs_task_execution_role_arn
+  ecs_task_role_arn           = module.security.ecs_task_role_arn
+  frontend_image              = var.frontend_image
+  container_port              = var.container_port
+  api_gateway_url             = "https://${module.dns.api_fqdn}"
+  desired_count               = coalesce(var.frontend_desired_count, var.desired_count)
+  task_cpu                    = var.frontend_cpu != "" ? var.frontend_cpu : var.task_cpu
+  task_memory                 = var.frontend_memory != "" ? var.frontend_memory : var.task_memory
+}

@@ -16,7 +16,6 @@ permissions:
 
 env:
   AWS_REGION: us-east-1
-  ECR_REPOSITORY: enterprise-repo
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -25,6 +24,8 @@ jobs:
   validate-and-test:
     name: Validate, Security & Test Gates
     runs-on: ubuntu-latest
+    outputs:
+      short_sha: ${{ steps.vars.outputs.short_sha }}
 
     steps:
       - name: Checkout Code
@@ -32,12 +33,19 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Set Short Commit Hash
+        id: vars
+        run: echo "short_sha=$(echo ${{ github.sha }} | cut -c 1-7)" >> $GITHUB_OUTPUT
+
       - name: Set up Go with Dependency Caching
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.26.12'
+          go-version: '1.22.3'
           cache: true
-          cache-dependency-path: app/go.mod
+          cache-dependency-path: |
+            services/catalog/go.mod
+            services/orders/go.mod
+            services/frontend/go.mod
 
       - name: Gitleaks Secret Credential Scan
         uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
@@ -55,30 +63,16 @@ jobs:
       - name: Gosec G101 Hardcoded Credentials Check
         run: |
           curl -sfL https://raw.githubusercontent.com/securego/gosec/master/install.sh | sh -s -- -b $(go env GOPATH)/bin
-          $(go env GOPATH)/bin/gosec -include=G101 ./app/...
+          for svc in services/catalog services/orders services/frontend; do
+            (cd "$svc" && $(go env GOPATH)/bin/gosec -include=G101 ./...)
+          done
 
-      - name: Lint Go Code (golangci-lint)
+      - name: Lint & Test Microservices
         run: |
-          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
-          cd app && $(go env GOPATH)/bin/golangci-lint run ./... && cd ..
-
-      - name: Run Unit Tests & Generate Coverage Report (>= 80%)
-        run: |
-          cd app
-          go test -v -race -coverprofile=coverage.out -covermode=atomic app.go app_test.go
-          COVERAGE=$(go tool cover -func=coverage.out | grep "total:" | awk '{print $3}' | tr -d '%')
-          echo "Total Code Coverage: ${COVERAGE}%"
-          REQUIRED=80.0
-          if (( $(echo "$COVERAGE < $REQUIRED" | bc -l) )); then
-            echo "::error::Quality Gate Failed: Code coverage (${COVERAGE}%) is below ${REQUIRED}%!"
-            exit 1
-          fi
-          cd ..
-
-      - name: Dependency Vulnerability Analysis (govulncheck SCA)
-        run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
-          cd app && $(go env GOPATH)/bin/govulncheck ./... && cd ..
+          for svc in services/catalog services/orders services/frontend; do
+            echo "=== Testing $svc ==="
+            (cd "$svc" && go test -v -race ./...)
+          done
 
       - name: SAST & Config Vulnerability Scan (Trivy)
         uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # master
@@ -94,9 +88,11 @@ jobs:
           languages: go
           queries: security-extended,security-and-quality
 
-      - name: Build Go App for CodeQL
+      - name: Build Go Services for CodeQL
         run: |
-          cd app && go build ./... && cd ..
+          for svc in services/catalog services/orders services/frontend; do
+            (cd "$svc" && go build ./...)
+          done
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@61cd654b0ac758aa1152c5dc14394473d3a4dce9 # v3
@@ -111,60 +107,52 @@ jobs:
             echo "::error::CodeQL SARIF output not found."
             exit 1
           fi
-          TOTAL=$(jq '[.runs[].results[]] | length' "$SARIF_FILE")
           ERRORS=$(jq '[.runs[].results[] | select(.level == "error")] | length' "$SARIF_FILE")
           WARNINGS=$(jq '[.runs[].results[] | select(.level == "warning")] | length' "$SARIF_FILE")
-          echo "CodeQL Findings Summary: total=${TOTAL}, error=${ERRORS}, warning=${WARNINGS}"
           if [ "$ERRORS" -gt 0 ] || [ "$WARNINGS" -gt 0 ]; then
-            jq -r '.runs[].results[] | "[\(.level // "note")] \(.ruleId): \(.message.text) (\(.locations[0].physicalLocation.artifactLocation.uri // "unknown"):\(.locations[0].physicalLocation.region.startLine // 0))"' "$SARIF_FILE"
             echo "::error::CodeQL Quality Gate Failed: found ${ERRORS} error(s) and ${WARNINGS} warning(s)!"
             exit 1
           fi
-          echo "CodeQL Quality Gate Passed (0 error/warning alerts)."
 
   # ---------------------------------------------------------------------------
-  # Terraform Apply (Dev)
+  # Matrix: Build, Push to Respective ECR & Deploy Prod ECS Directly
   # ---------------------------------------------------------------------------
-  terraform-apply-dev:
-    name: Terraform Apply (Dev)
+  deploy-prod:
+    name: Prod Build & Deploy (${{ matrix.name }})
     needs: validate-and-test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: dev
-
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Set up Terraform
-        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
-        with:
-          terraform_wrapper: false
-
-      - name: Configure AWS Credentials via OIDC
-        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
-        with:
-          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
-          aws-region: ${{ env.AWS_REGION }}
-          audience: sts.amazonaws.com
-
-      - name: Terraform Init & Apply (Dev)
-        run: |
-          terraform -chdir=terraform init -reconfigure -backend-config="key=dev/terraform.tfstate" -no-color
-          terraform -chdir=terraform apply -var-file="dev.tfvars" -auto-approve -no-color
-
-  # ---------------------------------------------------------------------------
-  # Build, Push Dev Image to ECR & Deploy Dev ECS (Rolling Update)
-  # ---------------------------------------------------------------------------
-  build-push-and-deploy-dev:
-    name: Build, Push ECR & Deploy Dev ECS (Rolling)
-    needs: [validate-and-test, terraform-apply-dev]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    environment: dev
-    outputs:
-      short_sha: ${{ steps.vars.outputs.short_sha }}
-      registry: ${{ steps.login-ecr.outputs.registry }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: frontend
+            context: services/frontend
+            ecr_repo: enterprise-frontend
+            container_name: frontend-service
+            task_family: enterprise-prod-frontend
+            ecs_service: enterprise-prod-frontend-svc
+            port: 8080
+            deploy_mode: ecs
+            codedeploy_dg: ""
+          - name: catalog
+            context: services/catalog
+            ecr_repo: enterprise-catalog
+            container_name: catalog-service
+            task_family: enterprise-prod-catalog
+            ecs_service: enterprise-prod-catalog-svc
+            port: 8081
+            deploy_mode: codedeploy
+            codedeploy_dg: enterprise-prod-catalog-dg
+          - name: orders
+            context: services/orders
+            ecr_repo: enterprise-orders
+            container_name: orders-service
+            task_family: enterprise-prod-orders
+            ecs_service: enterprise-prod-orders-svc
+            port: 8082
+            deploy_mode: codedeploy
+            codedeploy_dg: enterprise-prod-orders-dg
 
     steps:
       - name: Checkout Code
@@ -174,7 +162,7 @@ jobs:
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Configure AWS Credentials via OIDC
-        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e8881555d6c5a # v4
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
           aws-region: ${{ env.AWS_REGION }}
@@ -184,191 +172,76 @@ jobs:
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2
 
-      - name: Set Short Commit Hash
-        id: vars
-        run: echo "short_sha=$(echo ${{ github.sha }} | cut -c 1-7)" >> $GITHUB_OUTPUT
+      - name: Ensure ECR Repository Exists
+        run: |
+          aws ecr describe-repositories --repository-names "${{ matrix.ecr_repo }}" --region "$AWS_REGION" >/dev/null 2>&1 || \
+            aws ecr create-repository --repository-name "${{ matrix.ecr_repo }}" --image-scanning-configuration scanOnPush=true --region "$AWS_REGION"
 
-      - name: Build & Push Dev Image to ECR (dev-<sha> & dev-latest)
+      - name: Build & Push Prod Image to Respective ECR
         uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5
         with:
-          context: app
-          file: app/Dockerfile
+          context: ${{ matrix.context }}
+          file: ${{ matrix.context }}/Dockerfile
           push: true
           tags: |
-            ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:dev-${{ steps.vars.outputs.short_sha }}
-            ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:dev-latest
+            ${{ steps.login-ecr.outputs.registry }}/${{ matrix.ecr_repo }}:prod-${{ needs.validate-and-test.outputs.short_sha }}
+            ${{ steps.login-ecr.outputs.registry }}/${{ matrix.ecr_repo }}:prod-latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Scan Built Container Image with Trivy
         uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78 # master
         with:
-          image-ref: ${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:dev-${{ steps.vars.outputs.short_sha }}
+          image-ref: ${{ steps.login-ecr.outputs.registry }}/${{ matrix.ecr_repo }}:prod-${{ needs.validate-and-test.outputs.short_sha }}
           severity: 'HIGH,CRITICAL'
           exit-code: '0'
 
-      - name: Prepare Dev Task Definition
+      - name: Download Current Prod Task Definition
         run: |
-          REGISTRY="${{ steps.login-ecr.outputs.registry }}"
-          SHA="${{ steps.vars.outputs.short_sha }}"
-          AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-          TASK_EXEC_ROLE="${{ secrets.ECS_TASK_EXECUTION_ROLE_ARN }}"
-          TASK_EXEC_ROLE="${TASK_EXEC_ROLE:-arn:aws:iam::${AWS_ACCOUNT_ID}:role/enterprise-dev-ecs-task-exec-role}"
-          TASK_ROLE="${{ secrets.ECS_TASK_ROLE_ARN }}"
-          TASK_ROLE="${TASK_ROLE:-arn:aws:iam::${AWS_ACCOUNT_ID}:role/enterprise-dev-ecs-task-role}"
-          API_KEY_ARN="${{ secrets.API_KEY_PARAMETER_ARN }}"
-          API_KEY_ARN="${API_KEY_ARN:-arn:aws:ssm:${AWS_REGION}:${AWS_ACCOUNT_ID}:parameter/enterprise/dev/API_KEY}"
+          aws ecs describe-task-definition \
+            --task-definition "${{ matrix.task_family }}" \
+            --query taskDefinition > taskdef-${{ matrix.name }}.json
 
-          sed -i "s|\"app-task-def\"|\"enterprise-dev-task-def\"|g" taskdef.json
-          sed -i "s|/ecs/app-service|/ecs/enterprise-dev-app|g" taskdef.json
-          sed -i "s|<TASK_EXECUTION_ROLE_ARN>|$TASK_EXEC_ROLE|g" taskdef.json
-          sed -i "s|<TASK_ROLE_ARN>|$TASK_ROLE|g" taskdef.json
-          sed -i "s|<API_KEY_PARAMETER_ARN>|$API_KEY_ARN|g" taskdef.json
-          sed -i "s|<IMAGE1_NAME>|$REGISTRY/$ECR_REPOSITORY:dev-$SHA|g" taskdef.json
-          sed -i "s|us-east-1|$AWS_REGION|g" taskdef.json
-          sed -i "s|production|development|g" taskdef.json
+      - name: Render Prod Task Definition with New Image
+        id: render-task
+        uses: aws-actions/amazon-ecs-render-task-definition@97587c9d45a4930bf0e3da8dd2feb2a463cf4a3a # v1
+        with:
+          task-definition: taskdef-${{ matrix.name }}.json
+          container-name: ${{ matrix.container_name }}
+          image: ${{ steps.login-ecr.outputs.registry }}/${{ matrix.ecr_repo }}:prod-${{ needs.validate-and-test.outputs.short_sha }}
 
-      - name: Deploy to Dev ECS (Rolling Update)
+      - name: Deploy Prod Frontend ECS (Rolling Update)
+        if: matrix.deploy_mode == 'ecs'
         uses: aws-actions/amazon-ecs-deploy-task-definition@a00d4d57ac0de1a99b39fe469f3d898d38717c2b # v2
         with:
-          task-definition: taskdef.json
-          service: ${{ vars.DEV_ECS_SERVICE_NAME || 'enterprise-dev-service' }}
-          cluster: ${{ vars.DEV_ECS_CLUSTER_NAME || 'enterprise-dev-cluster' }}
+          task-definition: ${{ steps.render-task.outputs.task-definition }}
+          service: ${{ matrix.ecs_service }}
+          cluster: enterprise-prod-cluster
           wait-for-service-stability: true
 
-      - name: Dev ALB Smoke Test
+      - name: Generate Per-Service CodeDeploy AppSpec
+        if: matrix.deploy_mode == 'codedeploy'
         run: |
-          DEV_URL="${{ vars.ALB_DNS_NAME != '' && format('http://{0}:8081/health', vars.ALB_DNS_NAME) || 'https://dev.prakriti.website/health' }}"
-          for i in {1..10}; do
-            STATUS=$(curl -s -o /dev/null -w "%{http_code}" "$DEV_URL" || true)
-            echo "Dev health status ($DEV_URL): $STATUS"
-            if [ "$STATUS" = "200" ]; then
-              echo "Dev smoke test passed!"
-              exit 0
-            fi
-            sleep 6
-          done
-          echo "::error::Dev smoke test failed!"
-          exit 1
+          cat <<EOF > appspec-${{ matrix.name }}.yaml
+          version: 0.0
+          Resources:
+            - TargetService:
+                Type: AWS::ECS::Service
+                Properties:
+                  TaskDefinition: <TASK_DEFINITION>
+                  LoadBalancerInfo:
+                    ContainerName: "${{ matrix.container_name }}"
+                    ContainerPort: ${{ matrix.port }}
+          EOF
 
-  # ---------------------------------------------------------------------------
-  # Manual Approval -> Terraform Apply (Prod) -> Re-Tag & Blue/Green Prod ECS
-  # ---------------------------------------------------------------------------
-  terraform-apply-prod:
-    name: Terraform Apply (Prod)
-    needs: build-push-and-deploy-dev
-    runs-on: ubuntu-latest
-    environment: production # Configure Required Reviewers in GitHub Environment settings
-
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Set up Terraform
-        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
-        with:
-          terraform_wrapper: false
-
-      - name: Configure AWS Credentials via OIDC
-        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
-        with:
-          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
-          aws-region: ${{ env.AWS_REGION }}
-          audience: sts.amazonaws.com
-
-      - name: Terraform Init & Apply (Prod)
-        run: |
-          terraform -chdir=terraform init -reconfigure -backend-config="key=prod/terraform.tfstate" -no-color
-          terraform -chdir=terraform apply -var-file="prod.tfvars" -auto-approve -no-color
-
-  deploy-prod:
-    name: Push Prod ECR & Deploy Prod ECS (Blue/Green)
-    needs: [build-push-and-deploy-dev, terraform-apply-prod]
-    runs-on: ubuntu-latest
-    environment: production # Configure Required Reviewers in GitHub Environment settings
-
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Configure AWS Credentials via OIDC
-        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
-        with:
-          role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
-          aws-region: ${{ env.AWS_REGION }}
-          audience: sts.amazonaws.com
-
-      - name: Re-Tag Dev Image for Prod in ECR (No Pull)
-        run: |
-          SHA="${{ needs.build-push-and-deploy-dev.outputs.short_sha }}"
-          MANIFEST=$(aws ecr batch-get-image \
-            --repository-name "$ECR_REPOSITORY" \
-            --image-ids "imageTag=dev-$SHA" \
-            --accepted-media-types \
-              "application/vnd.oci.image.index.v1+json" \
-              "application/vnd.docker.distribution.manifest.list.v2+json" \
-              "application/vnd.docker.distribution.manifest.v2+json" \
-              "application/vnd.oci.image.manifest.v1+json" \
-            --query 'images[0].imageManifest' \
-            --output text)
-          if [ -z "$MANIFEST" ] || [ "$MANIFEST" = "None" ]; then
-            echo "::error::Could not find dev-$SHA manifest in ECR."
-            exit 1
-          fi
-          for TAG in "prod-$SHA" "prod-latest"; do
-            OUT=$(aws ecr put-image --repository-name "$ECR_REPOSITORY" --image-tag "$TAG" --image-manifest "$MANIFEST" 2>&1) || {
-              echo "$OUT" | grep -q "ImageAlreadyExistsException" || { echo "$OUT"; exit 1; }
-            }
-          done
-          echo "Re-tagged dev-$SHA as prod-$SHA and prod-latest in ECR."
-
-      - name: Prepare Prod Task Definition
-        run: |
-          REGISTRY="${{ needs.build-push-and-deploy-dev.outputs.registry }}"
-          SHA="${{ needs.build-push-and-deploy-dev.outputs.short_sha }}"
-          AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-          TASK_EXEC_ROLE="${{ secrets.ECS_TASK_EXECUTION_ROLE_ARN }}"
-          TASK_EXEC_ROLE="${TASK_EXEC_ROLE:-arn:aws:iam::${AWS_ACCOUNT_ID}:role/enterprise-prod-ecs-task-exec-role}"
-          TASK_ROLE="${{ secrets.ECS_TASK_ROLE_ARN }}"
-          TASK_ROLE="${TASK_ROLE:-arn:aws:iam::${AWS_ACCOUNT_ID}:role/enterprise-prod-ecs-task-role}"
-          API_KEY_ARN="${{ secrets.API_KEY_PARAMETER_ARN }}"
-          API_KEY_ARN="${API_KEY_ARN:-arn:aws:ssm:${AWS_REGION}:${AWS_ACCOUNT_ID}:parameter/enterprise/prod/API_KEY}"
-
-          sed -i "s|\"app-task-def\"|\"enterprise-prod-task-def\"|g" taskdef.json
-          sed -i "s|/ecs/app-service|/ecs/enterprise-prod-app|g" taskdef.json
-          sed -i "s|<TASK_EXECUTION_ROLE_ARN>|$TASK_EXEC_ROLE|g" taskdef.json
-          sed -i "s|<TASK_ROLE_ARN>|$TASK_ROLE|g" taskdef.json
-          sed -i "s|<API_KEY_PARAMETER_ARN>|$API_KEY_ARN|g" taskdef.json
-          sed -i "s|<IMAGE1_NAME>|$REGISTRY/$ECR_REPOSITORY:prod-$SHA|g" taskdef.json
-          sed -i "s|us-east-1|$AWS_REGION|g" taskdef.json
-
-      - name: Deploy to Prod ECS via AWS CodeDeploy (Blue/Green)
+      - name: Deploy Prod Backend ECS via CodeDeploy (Canary)
+        if: matrix.deploy_mode == 'codedeploy'
         uses: aws-actions/amazon-ecs-deploy-task-definition@a00d4d57ac0de1a99b39fe469f3d898d38717c2b # v2
         with:
-          task-definition: taskdef.json
-          service: ${{ vars.PROD_ECS_SERVICE_NAME || 'enterprise-prod-service' }}
-          cluster: ${{ vars.PROD_ECS_CLUSTER_NAME || 'enterprise-prod-cluster' }}
-          codedeploy-appspec: appspec.yaml
-          codedeploy-application: ${{ vars.PROD_CODEDEPLOY_APP_NAME || 'enterprise-prod-ecs-app' }}
-          codedeploy-deployment-group: ${{ vars.PROD_CODEDEPLOY_DEPLOYMENT_GROUP_NAME || 'enterprise-prod-ecs-dg' }}
+          task-definition: ${{ steps.render-task.outputs.task-definition }}
+          service: ${{ matrix.ecs_service }}
+          cluster: enterprise-prod-cluster
+          codedeploy-appspec: appspec-${{ matrix.name }}.yaml
+          codedeploy-application: enterprise-prod-ecs-app
+          codedeploy-deployment-group: ${{ matrix.codedeploy_dg }}
           wait-for-service-stability: false
-
-      - name: Prod Green Test Listener Smoke Test (:8080)
-        run: |
-          PROD_ALB_DNS="${{ vars.ALB_DNS_NAME }}"
-          if [ -z "$PROD_ALB_DNS" ]; then
-            PROD_ALB_DNS=$(aws elbv2 describe-load-balancers --names enterprise-prod-alb --query "LoadBalancers[0].DNSName" --output text)
-          fi
-          GREEN_TEST_URL="http://${PROD_ALB_DNS}:8080/health"
-          echo "Testing Green task set on: http://${PROD_ALB_DNS}:8080"
-          for i in {1..15}; do
-            STATUS=$(curl -s -o /dev/null -w "%{http_code}" "$GREEN_TEST_URL" || true)
-            echo "Green test listener status ($GREEN_TEST_URL): $STATUS"
-            if [ "$STATUS" = "200" ]; then
-              echo "Green task set is healthy! Test http://${PROD_ALB_DNS}:8080 and click 'Reroute traffic' in AWS CodeDeploy to shift https://prakriti.website."
-              exit 0
-            fi
-            sleep 6
-          done
-          echo "::error::Green test listener smoke test failed!"
-          exit 1

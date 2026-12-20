@@ -25,14 +25,26 @@ variable "container_port" {
   type        = number
 }
 
-variable "enable_sonarqube" {
-  description = "Whether to allow SonarQube traffic on the ALB security group"
-  type        = bool
-  default     = false
+variable "aws_region" {
+  description = "AWS region for VPC Interface and Gateway Endpoints"
+  type        = string
+  default     = "us-east-1"
 }
 
-variable "sonarqube_alb_port" {
-  description = "ALB listener port for SonarQube"
+variable "private_subnet_cidrs" {
+  description = "CIDR blocks for the two private subnets (auto-derived from VPC CIDR if empty)"
+  type        = list(string)
+  default     = []
+}
+
+variable "catalog_port" {
+  description = "Container port for the catalog microservice"
   type        = number
-  default     = 9000
+  default     = 8081
+}
+
+variable "orders_port" {
+  description = "Container port for the orders microservice"
+  type        = number
+  default     = 8082
 }

@@ -1,0 +1,57 @@
+{{define "health_cards"}}
+  {{range .}}
+  <div class="health-card {{if .Healthy}}up{{else}}down{{end}}">
+    <div class="health-top">
+      <span class="dot {{if .Healthy}}dot-up{{else}}dot-down{{end}}"></span>
+      <strong>{{.Name}}</strong>
+      <span class="badge">{{.Status}}</span>
+    </div>
+    <div class="health-meta">
+      <code>{{.Route}}</code> · <span>{{.Details}}</span>
+    </div>
+  </div>
+  {{end}}
+{{end}}
+
+{{define "catalog_list"}}
+  {{if .Error}}
+    <div class="alert-error">{{.Error}}</div>
+  {{end}}
+  {{if .Items}}
+    <div class="catalog-grid">
+      {{range .Items}}
+      <article class="catalog-card">
+        <div class="catalog-card-head">
+          <div>
+            <span class="cat-badge">{{.Category}}</span>
+            <h3>{{.Name}}</h3>
+          </div>
+          <span class="price">${{printf "%.2f" .Price}}</span>
+        </div>
+        <p class="desc">{{.Description}}</p>
+        <div class="catalog-card-foot">
+          <span class="muted small">ID: <code>{{.ID}}</code> · Stock: {{.Stock}}</span>
+          <div class="card-actions">
+            <button
+              type="button"
+              class="btn btn-sm"
+              onclick="window.dispatchEvent(new CustomEvent('addToOrderCart', { detail: { id: '{{.ID}}', name: '{{.Name}}', price: {{.Price}} } }))">
+              + Order
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm btn-danger"
+              hx-delete="/ui/catalog/{{.ID}}"
+              hx-target="#catalog-list"
+              hx-confirm="Remove {{.Name}} from catalog?">
+              Delete
+            </button>
+          </div>
+        </div>
+      </article>
+      {{end}}
+    </div>
+  {{else}}
+    <div class="empty-state">No catalog items matched your query.</div>
+  {{end}}
+{{end}}

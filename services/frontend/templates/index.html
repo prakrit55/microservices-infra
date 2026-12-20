@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Go Microservices Control Plane · HTMX + React + Go</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin defer></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin defer></script>
+  <script src="/static/react-order-app.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div>
+        <div class="eyebrow">Path-Based Microservices · Go + HTMX + React</div>
+        <h1>Cloud Service Mesh &amp; Order Console</h1>
+      </div>
+      <div class="route-pills">
+        <span class="route-pill"><code>/</code> → Frontend (Go)</span>
+        <span class="route-pill"><code>{{.CatalogRoute}}</code> → Catalog MS</span>
+        <span class="route-pill"><code>{{.OrdersRoute}}</code> → Orders MS</span>
+      </div>
+    </header>
+
+    <section
+      id="health-cards"
+      class="health-strip"
+      hx-get="/ui/health-cards"
+      hx-trigger="load, every 10s"
+      hx-swap="innerHTML">
+      <div class="health-card loading">Probing Go microservices...</div>
+    </section>
+
+    <main class="split-grid">
+      <!-- Left Panel: HTMX + Go Server-Rendered Templates -->
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <span class="tech-tag htmx-tag">HTMX + Go Templates</span>
+            <h2>Service Catalog</h2>
+          </div>
+          <input
+            type="search"
+            name="q"
+            class="input search-input"
+            placeholder="Filter catalog..."
+            hx-get="/ui/catalog"
+            hx-trigger="keyup changed delay:250ms, search"
+            hx-target="#catalog-list" />
+        </div>
+
+        <form
+          class="add-form"
+          hx-post="/ui/catalog"
+          hx-target="#catalog-list"
+          hx-on::after-request="if(event.detail.successful) this.reset()">
+          <input class="input" type="text" name="name" placeholder="Service name (e.g. EKS Node)" required />
+          <input class="input" type="text" name="category" placeholder="Category (Compute)" />
+          <input class="input" type="number" step="0.01" min="0.01" name="price" placeholder="Price ($)" required />
+          <input class="input" type="number" min="1" name="stock" placeholder="Stock" value="10" />
+          <input class="input full" type="text" name="description" placeholder="Short description" />
+          <button class="btn btn-primary" type="submit">+ Add to Catalog</button>
+        </form>
+
+        <div
+          id="catalog-list"
+          hx-get="/ui/catalog"
+          hx-trigger="load"
+          hx-swap="innerHTML">
+          <div class="muted">Loading catalog from <code>/api/catalog/items</code>...</div>
+        </div>
+      </section>
+
+      <!-- Right Panel: React 18 Interactive Island -->
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <span class="tech-tag react-tag">React 18 Island</span>
+            <h2>Order Builder &amp; Live Queue</h2>
+          </div>
+          <span class="muted small">Talks to <code>/api/orders</code></span>
+        </div>
+        <div id="react-order-root">
+          <div class="muted">Mounting React order workspace...</div>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

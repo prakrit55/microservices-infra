@@ -24,3 +24,9 @@ variable "alb_zone_id" {
   description = "Canonical hosted zone ID of the Application Load Balancer"
   type        = string
 }
+
+variable "api_subdomain" {
+  description = "Subdomain prefix for the API Gateway custom domain (e.g., api -> api.prakriti.website)"
+  type        = string
+  default     = "api"
+}

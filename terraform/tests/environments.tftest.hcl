@@ -32,7 +32,7 @@ run "dev_rolling_plan" {
     aws_region               = "us-east-1"
     project_name             = "enterprise"
     environment              = "dev"
-    github_repository        = "prakrit55/aws-devops"
+    github_repository        = "prakrit55/microservices-infra"
     container_port           = 8080
     ecr_repository_name      = "enterprise-repo"
     vpc_id                   = "vpc-048ba1bc4b6c6e43c"
@@ -46,7 +46,6 @@ run "dev_rolling_plan" {
     alb_port                 = 8081
     container_environment    = "development"
     ssm_parameter_prefix     = "/enterprise/dev"
-    enable_dns               = false
   }
 
   assert {
@@ -55,13 +54,23 @@ run "dev_rolling_plan" {
   }
 
   assert {
-    condition     = output.ecs_service_name == "enterprise-dev-service"
-    error_message = "Dev ECS service name must be enterprise-dev-service"
+    condition     = output.codedeploy_app_name == ""
+    error_message = "Dev environment must use Rolling updates (no CodeDeploy app)"
   }
 
   assert {
-    condition     = output.codedeploy_app_name == ""
-    error_message = "Dev environment must use Rolling updates (no CodeDeploy app)"
+    condition     = output.catalog_ecs_service_name == "enterprise-dev-catalog-svc"
+    error_message = "Catalog ECS service name must be enterprise-dev-catalog-svc"
+  }
+
+  assert {
+    condition     = output.orders_ecs_service_name == "enterprise-dev-orders-svc"
+    error_message = "Orders ECS service name must be enterprise-dev-orders-svc"
+  }
+
+  assert {
+    condition     = output.frontend_ecs_service_name == "enterprise-dev-frontend-svc"
+    error_message = "Frontend ECS service name must be enterprise-dev-frontend-svc"
   }
 }
 
@@ -72,9 +81,9 @@ run "prod_blue_green_plan" {
     aws_region               = "us-east-1"
     project_name             = "enterprise"
     environment              = "prod"
-    github_repository        = "prakrit55/aws-devops"
+    github_repository        = "prakrit55/microservices-infra"
     container_port           = 8080
-    deployment_config_name   = "CodeDeployDefault.ECSAllAtOnce"
+    deployment_config_name   = "CodeDeployDefault.ECSCanary10Percent5Minutes"
     ecr_repository_name      = "enterprise-repo"
     vpc_id                   = "vpc-048ba1bc4b6c6e43c"
     internet_gateway_id      = "igw-0fa5d87c44372663f"
@@ -88,7 +97,6 @@ run "prod_blue_green_plan" {
     alb_test_port            = 8080
     container_environment    = "production"
     ssm_parameter_prefix     = "/enterprise/prod"
-    enable_dns               = false
   }
 
   assert {
@@ -97,17 +105,17 @@ run "prod_blue_green_plan" {
   }
 
   assert {
-    condition     = output.ecs_service_name == "enterprise-prod-service"
-    error_message = "Prod ECS service name must be enterprise-prod-service"
-  }
-
-  assert {
     condition     = output.codedeploy_app_name == "enterprise-prod-ecs-app"
     error_message = "Prod environment must create CodeDeploy Blue/Green app"
   }
 
   assert {
-    condition     = output.codedeploy_deployment_group_name == "enterprise-prod-ecs-dg"
-    error_message = "Prod environment must create CodeDeploy Blue/Green deployment group"
+    condition     = output.catalog_codedeploy_deployment_group_name == "enterprise-prod-catalog-dg"
+    error_message = "Prod environment must create Catalog CodeDeploy deployment group"
+  }
+
+  assert {
+    condition     = output.orders_codedeploy_deployment_group_name == "enterprise-prod-orders-dg"
+    error_message = "Prod environment must create Orders CodeDeploy deployment group"
   }
 }

@@ -111,18 +111,6 @@ resource "aws_security_group" "alb_sg" {
     cidr_blocks = ["0.0.0.0/0"]
   }
 
-  dynamic "ingress" {
-    for_each = var.enable_sonarqube ? [1] : []
-
-    content {
-      description = "SonarQube HTTP"
-      from_port   = var.sonarqube_alb_port
-      to_port     = var.sonarqube_alb_port
-      protocol    = "tcp"
-      cidr_blocks = ["0.0.0.0/0"]
-    }
-  }
-
   egress {
     from_port   = 0
     to_port     = 0

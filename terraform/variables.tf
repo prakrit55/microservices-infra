@@ -132,24 +132,6 @@ variable "ssm_parameter_prefix" {
   default     = ""
 }
 
-variable "enable_sonarqube" {
-  description = "Whether to provision the SonarQube EC2 instance and ALB listener"
-  type        = bool
-  default     = false
-}
-
-variable "sonarqube_instance_type" {
-  description = "EC2 instance type for SonarQube"
-  type        = string
-  default     = "t3.medium"
-}
-
-variable "sonarqube_alb_port" {
-  description = "ALB listener port for SonarQube"
-  type        = number
-  default     = 9000
-}
-
 variable "enable_dns" {
   description = "Whether to create Route 53 DNS record and ACM certificate for the ECS ALB"
   type        = bool
@@ -172,4 +154,97 @@ variable "subdomain" {
   description = "Subdomain prefix for the environment (e.g., dev; leave empty for root domain)"
   type        = string
   default     = ""
+}
+
+# -----------------------------------------------------------------------------
+# Private Backend Microservices & API Gateway (No NAT)
+# -----------------------------------------------------------------------------
+variable "private_subnet_cidrs" {
+  description = "CIDR blocks for private backend subnets (auto-derived from VPC CIDR if empty)"
+  type        = list(string)
+  default     = []
+}
+
+variable "catalog_port" {
+  description = "Container port for the catalog microservice"
+  type        = number
+  default     = 8081
+}
+
+variable "orders_port" {
+  description = "Container port for the orders microservice"
+  type        = number
+  default     = 8082
+}
+
+variable "catalog_image" {
+  description = "Container image URI for the catalog microservice"
+  type        = string
+  default     = "public.ecr.aws/nginx/nginx:alpine"
+}
+
+variable "orders_image" {
+  description = "Container image URI for the orders microservice"
+  type        = string
+  default     = "public.ecr.aws/nginx/nginx:alpine"
+}
+
+variable "frontend_image" {
+  description = "Container image URI for the Go + HTMX + React frontend"
+  type        = string
+  default     = "public.ecr.aws/nginx/nginx:alpine"
+}
+
+variable "frontend_cpu" {
+  description = "CPU units for the frontend ECS task (defaults to task_cpu if empty)"
+  type        = string
+  default     = ""
+}
+
+variable "frontend_memory" {
+  description = "Memory (MiB) for the frontend ECS task (defaults to task_memory if empty)"
+  type        = string
+  default     = ""
+}
+
+variable "frontend_desired_count" {
+  description = "Desired task count for the frontend ECS service (defaults to desired_count if null)"
+  type        = number
+  default     = null
+}
+
+variable "catalog_cpu" {
+  description = "CPU units for the catalog ECS task (defaults to task_cpu if empty)"
+  type        = string
+  default     = ""
+}
+
+variable "catalog_memory" {
+  description = "Memory (MiB) for the catalog ECS task (defaults to task_memory if empty)"
+  type        = string
+  default     = ""
+}
+
+variable "catalog_desired_count" {
+  description = "Desired task count for the catalog ECS service (defaults to desired_count if null)"
+  type        = number
+  default     = null
+}
+
+variable "orders_cpu" {
+  description = "CPU units for the orders ECS task (defaults to task_cpu if empty)"
+  type        = string
+  default     = ""
+}
+
+variable "orders_memory" {
+  description = "Memory (MiB) for the orders ECS task (defaults to task_memory if empty)"
+  type        = string
+  default     = ""
+}
+
+variable "orders_desired_count" {
+  description = "Desired task count for the orders ECS service (defaults to desired_count if null)"
+  type        = number
+  default     = null
 }
