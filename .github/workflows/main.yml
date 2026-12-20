@@ -1,6 +1,7 @@
 name: Deploy Pipeline
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - 'main'
@@ -120,7 +121,6 @@ jobs:
   deploy-prod:
     name: Prod Build & Deploy (${{ matrix.name }})
     needs: validate-and-test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
