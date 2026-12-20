@@ -86,6 +86,14 @@ resource "aws_security_group" "internal_alb_sg" {
     security_groups = [aws_security_group.ecs_tasks_sg.id]
   }
 
+  ingress {
+    description     = "CodeDeploy test listener HTTP from VPC Link and frontend ECS tasks"
+    from_port       = 8080
+    to_port         = 8080
+    protocol        = "tcp"
+    security_groups = [aws_security_group.vpc_link_sg.id, aws_security_group.ecs_tasks_sg.id]
+  }
+
   egress {
     from_port   = 0
     to_port     = 0

@@ -126,7 +126,8 @@ func NewPostgresOrderStore(dsn string) (*PostgresOrderStore, error) {
 
 func (s *PostgresOrderStore) initSchema(ctx context.Context) error {
 	const ddl = `
-CREATE TABLE IF NOT EXISTS orders (
+CREATE SCHEMA IF NOT EXISTS orders;
+CREATE TABLE IF NOT EXISTS orders.orders (
 	id TEXT PRIMARY KEY,
 	customer TEXT NOT NULL,
 	items_json JSONB NOT NULL,
@@ -135,12 +136,12 @@ CREATE TABLE IF NOT EXISTS orders (
 	created_at TEXT NOT NULL
 );`
 	if _, err := s.db.ExecContext(ctx, ddl); err != nil {
-		return fmt.Errorf("create orders table: %w", err)
+		return fmt.Errorf("create orders.orders table: %w", err)
 	}
 
 	var count int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM orders`).Scan(&count); err != nil {
-		return fmt.Errorf("count orders: %w", err)
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM orders.orders`).Scan(&count); err != nil {
+		return fmt.Errorf("count orders.orders: %w", err)
 	}
 	if count == 0 {
 		now := time.Now().UTC().Format(time.RFC3339)
@@ -170,7 +171,7 @@ CREATE TABLE IF NOT EXISTS orders (
 		for _, o := range seed {
 			itemsJSON, _ := json.Marshal(o.Items)
 			if _, err := s.db.ExecContext(ctx,
-				`INSERT INTO orders (id, customer, items_json, total, status, created_at) VALUES ($1,$2,$3,$4,$5,$6)`,
+				`INSERT INTO orders.orders (id, customer, items_json, total, status, created_at) VALUES ($1,$2,$3,$4,$5,$6)`,
 				o.ID, o.Customer, string(itemsJSON), o.Total, o.Status, o.CreatedAt,
 			); err != nil {
 				return fmt.Errorf("seed order %s: %w", o.ID, err)
@@ -181,7 +182,7 @@ CREATE TABLE IF NOT EXISTS orders (
 }
 
 func (s *PostgresOrderStore) List() []Order {
-	rows, err := s.db.Query(`SELECT id, customer, items_json, total, status, created_at FROM orders ORDER BY id DESC`)
+	rows, err := s.db.Query(`SELECT id, customer, items_json, total, status, created_at FROM orders.orders ORDER BY id DESC`)
 	if err != nil {
 		log.Printf("postgres list orders error: %v", err)
 		return []Order{}
@@ -211,7 +212,7 @@ func (s *PostgresOrderStore) Create(req createOrderRequest) Order {
 	itemsJSON, _ := json.Marshal(req.Items)
 
 	_, err := s.db.Exec(
-		`INSERT INTO orders (id, customer, items_json, total, status, created_at) VALUES ($1,$2,$3,$4,$5,$6)`,
+		`INSERT INTO orders.orders (id, customer, items_json, total, status, created_at) VALUES ($1,$2,$3,$4,$5,$6)`,
 		id, req.Customer, string(itemsJSON), total, "CONFIRMED", createdAt,
 	)
 	if err != nil {
@@ -232,7 +233,7 @@ func (s *PostgresOrderStore) UpdateStatus(id, status string) (Order, bool) {
 	var o Order
 	var rawItems []byte
 	err := s.db.QueryRow(
-		`UPDATE orders SET status = $1 WHERE id = $2 RETURNING id, customer, items_json, total, status, created_at`,
+		`UPDATE orders.orders SET status = $1 WHERE id = $2 RETURNING id, customer, items_json, total, status, created_at`,
 		status, id,
 	).Scan(&o.ID, &o.Customer, &rawItems, &o.Total, &o.Status, &o.CreatedAt)
 	if err != nil {
@@ -249,7 +250,7 @@ func (s *PostgresOrderStore) Stats() OrderStats {
 		"COMPLETED":  0,
 		"CANCELLED":  0,
 	}
-	rows, err := s.db.Query(`SELECT status, COUNT(*), COALESCE(SUM(total), 0) FROM orders GROUP BY status`)
+	rows, err := s.db.Query(`SELECT status, COUNT(*), COALESCE(SUM(total), 0) FROM orders.orders GROUP BY status`)
 	if err != nil {
 		return OrderStats{ByStatus: byStatus}
 	}

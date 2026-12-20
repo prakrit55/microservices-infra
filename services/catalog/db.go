@@ -127,7 +127,8 @@ func NewPostgresCatalogStore(dsn string) (*PostgresCatalogStore, error) {
 
 func (s *PostgresCatalogStore) initSchema(ctx context.Context) error {
 	const ddl = `
-CREATE TABLE IF NOT EXISTS catalog_items (
+CREATE SCHEMA IF NOT EXISTS catalog;
+CREATE TABLE IF NOT EXISTS catalog.catalog_items (
 	id TEXT PRIMARY KEY,
 	name TEXT NOT NULL,
 	category TEXT NOT NULL,
@@ -137,12 +138,12 @@ CREATE TABLE IF NOT EXISTS catalog_items (
 	created_at TEXT NOT NULL
 );`
 	if _, err := s.db.ExecContext(ctx, ddl); err != nil {
-		return fmt.Errorf("create catalog_items table: %w", err)
+		return fmt.Errorf("create catalog.catalog_items table: %w", err)
 	}
 
 	var count int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM catalog_items`).Scan(&count); err != nil {
-		return fmt.Errorf("count catalog_items: %w", err)
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM catalog.catalog_items`).Scan(&count); err != nil {
+		return fmt.Errorf("count catalog.catalog_items: %w", err)
 	}
 	if count == 0 {
 		now := time.Now().UTC().Format(time.RFC3339)
@@ -154,7 +155,7 @@ CREATE TABLE IF NOT EXISTS catalog_items (
 		}
 		for _, it := range seed {
 			if _, err := s.db.ExecContext(ctx,
-				`INSERT INTO catalog_items (id, name, category, description, price, stock, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+				`INSERT INTO catalog.catalog_items (id, name, category, description, price, stock, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
 				it.ID, it.Name, it.Category, it.Description, it.Price, it.Stock, it.CreatedAt,
 			); err != nil {
 				return fmt.Errorf("seed catalog item %s: %w", it.ID, err)
@@ -165,7 +166,7 @@ CREATE TABLE IF NOT EXISTS catalog_items (
 }
 
 func (s *PostgresCatalogStore) List(query, category string) []CatalogItem {
-	sqlQuery := `SELECT id, name, category, description, price, stock, created_at FROM catalog_items WHERE 1=1`
+	sqlQuery := `SELECT id, name, category, description, price, stock, created_at FROM catalog.catalog_items WHERE 1=1`
 	var args []any
 	idx := 1
 	if category != "" {
@@ -199,7 +200,7 @@ func (s *PostgresCatalogStore) List(query, category string) []CatalogItem {
 func (s *PostgresCatalogStore) Get(id string) (CatalogItem, bool) {
 	var it CatalogItem
 	err := s.db.QueryRow(
-		`SELECT id, name, category, description, price, stock, created_at FROM catalog_items WHERE id = $1`, id,
+		`SELECT id, name, category, description, price, stock, created_at FROM catalog.catalog_items WHERE id = $1`, id,
 	).Scan(&it.ID, &it.Name, &it.Category, &it.Description, &it.Price, &it.Stock, &it.CreatedAt)
 	if err != nil {
 		return CatalogItem{}, false
@@ -211,7 +212,7 @@ func (s *PostgresCatalogStore) Create(req createItemRequest) CatalogItem {
 	id := fmt.Sprintf("cat-%d", time.Now().UnixNano())
 	createdAt := time.Now().UTC().Format(time.RFC3339)
 	_, err := s.db.Exec(
-		`INSERT INTO catalog_items (id, name, category, description, price, stock, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+		`INSERT INTO catalog.catalog_items (id, name, category, description, price, stock, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
 		id, req.Name, req.Category, req.Description, req.Price, req.Stock, createdAt,
 	)
 	if err != nil {
@@ -229,7 +230,7 @@ func (s *PostgresCatalogStore) Create(req createItemRequest) CatalogItem {
 }
 
 func (s *PostgresCatalogStore) Delete(id string) bool {
-	res, err := s.db.Exec(`DELETE FROM catalog_items WHERE id = $1`, id)
+	res, err := s.db.Exec(`DELETE FROM catalog.catalog_items WHERE id = $1`, id)
 	if err != nil {
 		return false
 	}
@@ -239,7 +240,7 @@ func (s *PostgresCatalogStore) Delete(id string) bool {
 
 func (s *PostgresCatalogStore) Count() int {
 	var c int
-	_ = s.db.QueryRow(`SELECT COUNT(*) FROM catalog_items`).Scan(&c)
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM catalog.catalog_items`).Scan(&c)
 	return c
 }
 
