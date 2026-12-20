@@ -137,11 +137,11 @@ resource "aws_security_group" "vpc_endpoints_sg" {
   vpc_id      = var.vpc_id
 
   ingress {
-    description     = "HTTPS from private backend ECS tasks"
+    description     = "HTTPS from backend and frontend ECS tasks"
     from_port       = 443
     to_port         = 443
     protocol        = "tcp"
-    security_groups = [aws_security_group.backend_ecs_tasks_sg.id]
+    security_groups = [aws_security_group.backend_ecs_tasks_sg.id, aws_security_group.ecs_tasks_sg.id]
   }
 
   egress {

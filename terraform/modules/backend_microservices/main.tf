@@ -230,7 +230,7 @@ resource "aws_ecs_service" "catalog" {
   }
 
   lifecycle {
-    ignore_changes = [desired_count]
+    ignore_changes = [desired_count, task_definition, load_balancer]
   }
 
   depends_on = [aws_lb_listener_rule.catalog]
@@ -270,7 +270,7 @@ resource "aws_ecs_service" "orders" {
   }
 
   lifecycle {
-    ignore_changes = [desired_count]
+    ignore_changes = [desired_count, task_definition, load_balancer]
   }
 
   depends_on = [aws_lb_listener_rule.orders]

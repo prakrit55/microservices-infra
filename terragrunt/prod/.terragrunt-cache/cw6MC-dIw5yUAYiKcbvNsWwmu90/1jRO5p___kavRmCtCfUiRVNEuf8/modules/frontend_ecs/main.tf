@@ -104,6 +104,13 @@ resource "aws_ecs_task_definition" "frontend" {
           awslogs-stream-prefix = "frontend"
         }
       }
+      healthCheck = {
+        command     = ["CMD", "/app/frontend-service", "-healthcheck"]
+        interval    = 30
+        timeout     = 5
+        retries     = 3
+        startPeriod = 10
+      }
     }
   ])
 }
@@ -135,7 +142,7 @@ resource "aws_ecs_service" "frontend" {
   }
 
   lifecycle {
-    ignore_changes = [desired_count]
+    ignore_changes = [desired_count, task_definition]
   }
 
   depends_on = [aws_lb_listener.http]
