@@ -32,7 +32,7 @@ run "dev_rolling_plan" {
     aws_region               = "us-east-1"
     project_name             = "enterprise"
     environment              = "dev"
-    github_repository        = "prakrit55/aws-devops"
+    github_repository        = "prakrit55/microservices-infra"
     container_port           = 8080
     ecr_repository_name      = "enterprise-repo"
     vpc_id                   = "vpc-048ba1bc4b6c6e43c"
@@ -81,7 +81,7 @@ run "prod_blue_green_plan" {
     aws_region               = "us-east-1"
     project_name             = "enterprise"
     environment              = "prod"
-    github_repository        = "prakrit55/aws-devops"
+    github_repository        = "prakrit55/microservices-infra"
     container_port           = 8080
     deployment_config_name   = "CodeDeployDefault.ECSCanary10Percent5Minutes"
     ecr_repository_name      = "enterprise-repo"
