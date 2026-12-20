@@ -6,6 +6,8 @@ A production-ready microservices platform built with **Go**, **HTMX + React 18**
 
 ## Architecture Overview
 
+![AWS Architecture Diagram](docs/aws-architecture.png)
+
 ```mermaid
 flowchart TB
     Client["Client Browser"] -->|"https://prakriti.website"| R53["Route 53 + ACM (*.prakriti.website)"]
