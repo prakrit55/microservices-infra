@@ -100,3 +100,39 @@ variable "task_memory" {
   type        = string
   default     = "512"
 }
+
+variable "codedeploy_app_name" {
+  description = "Shared CodeDeploy ECS application name"
+  type        = string
+  default     = ""
+}
+
+variable "codedeploy_role_arn" {
+  description = "IAM role ARN for CodeDeploy ECS Blue/Green deployments"
+  type        = string
+  default     = ""
+}
+
+variable "deployment_config_name" {
+  description = "CodeDeploy deployment strategy for prod/main"
+  type        = string
+  default     = "CodeDeployDefault.ECSCanary10Percent5Minutes"
+}
+
+variable "alb_test_port" {
+  description = "Test listener port on the Public ALB for CodeDeploy Blue/Green"
+  type        = number
+  default     = 8080
+}
+
+variable "blue_termination_action" {
+  description = "CodeDeploy action for original Blue task set after cutover"
+  type        = string
+  default     = "TERMINATE"
+}
+
+variable "blue_termination_wait_minutes" {
+  description = "Minutes to wait before terminating original Blue task set"
+  type        = number
+  default     = 5
+}

@@ -118,4 +118,9 @@ run "prod_blue_green_plan" {
     condition     = output.orders_codedeploy_deployment_group_name == "enterprise-prod-orders-dg"
     error_message = "Prod environment must create Orders CodeDeploy deployment group"
   }
+
+  assert {
+    condition     = output.frontend_codedeploy_deployment_group_name == "enterprise-prod-frontend-dg"
+    error_message = "Prod environment must create Frontend CodeDeploy deployment group"
+  }
 }

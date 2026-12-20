@@ -133,8 +133,8 @@ jobs:
             task_family: enterprise-prod-frontend
             ecs_service: enterprise-prod-frontend-svc
             port: 8080
-            deploy_mode: ecs
-            codedeploy_dg: ""
+            deploy_mode: codedeploy
+            codedeploy_dg: enterprise-prod-frontend-dg
           - name: catalog
             context: services/catalog
             ecr_repo: enterprise-catalog
@@ -210,30 +210,6 @@ jobs:
           container-name: ${{ matrix.container_name }}
           image: ${{ steps.login-ecr.outputs.registry }}/${{ matrix.ecr_repo }}:prod-${{ needs.validate-and-test.outputs.short_sha }}
 
-      - name: Deploy Prod Frontend ECS (Rolling Update)
-        if: matrix.deploy_mode == 'ecs'
-        uses: aws-actions/amazon-ecs-deploy-task-definition@a00d4d57ac0de1a99b39fe469f3d898d38717c2b # v2
-        with:
-          task-definition: ${{ steps.render-task.outputs.task-definition }}
-          service: ${{ matrix.ecs_service }}
-          cluster: enterprise-prod-cluster
-          wait-for-service-stability: true
-
-      - name: Frontend Health Check Smoke Test
-        if: matrix.name == 'frontend'
-        run: |
-          URL="https://prakriti.website/health"
-          for i in {1..10}; do
-            STATUS=$(curl -s -o /dev/null -w "%{http_code}" "$URL" || true)
-            echo "Frontend health status ($URL): $STATUS"
-            if [ "$STATUS" = "200" ]; then
-              exit 0
-            fi
-            sleep 6
-          done
-          echo "::error::Frontend health check failed!"
-          exit 1
-
       - name: Generate Per-Service CodeDeploy AppSpec
         if: matrix.deploy_mode == 'codedeploy'
         run: |
@@ -249,7 +225,7 @@ jobs:
                     ContainerPort: ${{ matrix.port }}
           EOF
 
-      - name: Deploy Prod Backend ECS via CodeDeploy (Canary)
+      - name: Deploy Prod ECS via CodeDeploy (Blue/Green)
         if: matrix.deploy_mode == 'codedeploy'
         uses: aws-actions/amazon-ecs-deploy-task-definition@a00d4d57ac0de1a99b39fe469f3d898d38717c2b # v2
         with:

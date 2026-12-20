@@ -46,6 +46,10 @@ output "orders_codedeploy_deployment_group_name" {
   value = module.backend_microservices.orders_codedeploy_deployment_group_name
 }
 
+output "frontend_codedeploy_deployment_group_name" {
+  value = module.frontend_ecs.frontend_codedeploy_deployment_group_name
+}
+
 output "ecs_https_url" {
   value = "https://${module.dns.fqdn}"
 }
