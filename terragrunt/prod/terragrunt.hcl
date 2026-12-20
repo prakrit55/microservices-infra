@@ -13,7 +13,7 @@ inputs = {
   environment          = "prod"
   create_oidc_provider = false
 
-  deployment_config_name        = "CodeDeployDefault.ECSCanary10Percent5Minutes"
+  deployment_config_name        = "CodeDeployDefault.ECSAllAtOnce"
   blue_termination_action       = "TERMINATE"
   blue_termination_wait_minutes = 5
 

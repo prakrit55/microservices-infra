@@ -3,11 +3,11 @@ project_name                  = "enterprise"
 environment                   = "prod"
 github_repository             = "your-github-org/your-repo-name"
 container_port                = 8080
-deployment_config_name        = "CodeDeployDefault.ECSCanary10Percent5Minutes" # Canary Blue/Green cutover
-blue_termination_action       = "TERMINATE"                                    # Or "KEEP_ALIVE" to never auto-delete Blue
-blue_termination_wait_minutes = 5                                              # Wait 5m before terminating old Blue task set
-ecr_repository_name           = "enterprise-repo"                              # Manually created ECR repository
-create_oidc_provider          = false                                          # Reuses the GitHub OIDC provider created in dev
+deployment_config_name        = "CodeDeployDefault.ECSAllAtOnce" # Instant 100% Blue/Green cutover
+blue_termination_action       = "TERMINATE"                      # Or "KEEP_ALIVE" to never auto-delete Blue
+blue_termination_wait_minutes = 5                                # Wait 5m before terminating old Blue task set
+ecr_repository_name           = "enterprise-repo"                # Manually created ECR repository
+create_oidc_provider          = false                            # Reuses the GitHub OIDC provider created in dev
 
 # Existing VPC & IGW
 vpc_id               = "vpc-048ba1bc4b6c6e43c"

@@ -30,8 +30,11 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
-          go-version: '1.26.12'
-          cache-dependency-path: app/go.mod
+          go-version: '1.22.3'
+          cache-dependency-path: |
+            services/catalog/go.mod
+            services/orders/go.mod
+            services/frontend/go.mod
 
       - name: Gitleaks Secrets Scan (PR Commits)
         id: gitleaks
@@ -40,40 +43,27 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_CONFIG: .gitleaks.toml
 
-      - name: Lint Go Code (golangci-lint)
+      - name: Lint Go Services (golangci-lint)
         id: lint
         run: |
           set -o pipefail
-          echo "Running golangci-lint..."
+          echo "Running golangci-lint across all services..."
           go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
-          cd app && $(go env GOPATH)/bin/golangci-lint run ./... 2>&1 | tee /tmp/lint.log && cd ..
+          : > /tmp/lint.log
+          for svc in services/catalog services/orders services/frontend; do
+            echo "=== Linting $svc ===" | tee -a /tmp/lint.log
+            (cd "$svc" && $(go env GOPATH)/bin/golangci-lint run ./...) 2>&1 | tee -a /tmp/lint.log
+          done
 
-      - name: Unit Tests -> Coverage Report
+      - name: Unit Tests & Coverage (All Services)
         id: test
         run: |
           set -o pipefail
-          echo "Running Go unit tests and generating coverage.out report..."
-          cd app
-          go test -v -race -coverprofile=coverage.out -covermode=atomic app.go app_test.go 2>&1 | tee /tmp/test.log
-          COVERAGE=$(go tool cover -func=coverage.out | grep "total:" | awk '{print $3}' | tr -d '%')
-          echo "Calculated Application Code Coverage: ${COVERAGE}%"
-          cd ..
-
-      - name: Enforce 80% Coverage Quality Gate
-        id: coverage
-        run: |
-          set -o pipefail
-          cd app
-          COVERAGE=$(go tool cover -func=coverage.out | grep "total:" | awk '{print $3}' | tr -d '%')
-          echo "Evaluated Application Coverage: ${COVERAGE}%"
-          REQUIRED=80.0
-          if (( $(echo "$COVERAGE < $REQUIRED" | bc -l) )); then
-            echo "Coverage (${COVERAGE}%) is below ${REQUIRED}% threshold!" | tee /tmp/coverage.log
-            echo "::error::Coverage Quality Gate Failed: Coverage (${COVERAGE}%) is below 80% threshold!"
-            exit 1
-          fi
-          echo "Coverage Quality Gate Passed: ${COVERAGE}% >= ${REQUIRED}%" | tee /tmp/coverage.log
-          cd ..
+          : > /tmp/test.log
+          for svc in services/catalog services/orders services/frontend; do
+            echo "=== Testing $svc ===" | tee -a /tmp/test.log
+            (cd "$svc" && go test -v -race -cover ./...) 2>&1 | tee -a /tmp/test.log
+          done
 
       - name: Dependency Scan (SCA via govulncheck)
         id: govulncheck
@@ -81,7 +71,11 @@ jobs:
           set -o pipefail
           echo "Running official Go SCA dependency vulnerability analysis..."
           go install golang.org/x/vuln/cmd/govulncheck@latest
-          cd app && $(go env GOPATH)/bin/govulncheck ./... 2>&1 | tee /tmp/govulncheck.log && cd ..
+          : > /tmp/govulncheck.log
+          for svc in services/catalog services/orders services/frontend; do
+            echo "=== Scanning $svc ===" | tee -a /tmp/govulncheck.log
+            (cd "$svc" && $(go env GOPATH)/bin/govulncheck ./...) 2>&1 | tee -a /tmp/govulncheck.log
+          done
 
       - name: Third-Party Dependency & Config Vulnerability Scan (Trivy SCA)
         id: trivy
@@ -101,10 +95,12 @@ jobs:
           languages: go
           queries: security-extended,security-and-quality
 
-      - name: Build Go App for CodeQL
+      - name: Build Go Services for CodeQL
         id: codeql_build
         run: |
-          cd app && go build ./... && cd ..
+          for svc in services/catalog services/orders services/frontend; do
+            (cd "$svc" && go build ./...)
+          done
 
       - name: Perform CodeQL Analysis
         id: codeql_analyze

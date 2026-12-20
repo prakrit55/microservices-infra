@@ -39,9 +39,9 @@ variable "codedeploy_role_arn" {
 }
 
 variable "deployment_config_name" {
-  description = "CodeDeploy deployment strategy for prod/main (e.g., CodeDeployDefault.ECSCanary10Percent5Minutes)"
+  description = "CodeDeploy deployment strategy for prod/main (e.g., CodeDeployDefault.ECSAllAtOnce)"
   type        = string
-  default     = "CodeDeployDefault.ECSCanary10Percent5Minutes"
+  default     = "CodeDeployDefault.ECSAllAtOnce"
 }
 
 variable "alb_test_port" {

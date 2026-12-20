@@ -83,7 +83,7 @@ run "prod_blue_green_plan" {
     environment              = "prod"
     github_repository        = "prakrit55/microservices-infra"
     container_port           = 8080
-    deployment_config_name   = "CodeDeployDefault.ECSCanary10Percent5Minutes"
+    deployment_config_name   = "CodeDeployDefault.ECSAllAtOnce"
     ecr_repository_name      = "enterprise-repo"
     vpc_id                   = "vpc-048ba1bc4b6c6e43c"
     internet_gateway_id      = "igw-0fa5d87c44372663f"
