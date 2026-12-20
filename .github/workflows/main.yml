@@ -219,6 +219,21 @@ jobs:
           cluster: enterprise-prod-cluster
           wait-for-service-stability: true
 
+      - name: Frontend Health Check Smoke Test
+        if: matrix.name == 'frontend'
+        run: |
+          URL="https://prakriti.website/health"
+          for i in {1..10}; do
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" "$URL" || true)
+            echo "Frontend health status ($URL): $STATUS"
+            if [ "$STATUS" = "200" ]; then
+              exit 0
+            fi
+            sleep 6
+          done
+          echo "::error::Frontend health check failed!"
+          exit 1
+
       - name: Generate Per-Service CodeDeploy AppSpec
         if: matrix.deploy_mode == 'codedeploy'
         run: |

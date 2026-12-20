@@ -1,9 +1,12 @@
 package main
 
 import (
+	"flag"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"time"
 )
 
 func getEnv(key, fallback string) string {
@@ -13,8 +16,28 @@ func getEnv(key, fallback string) string {
 	return fallback
 }
 
+func runHealthcheck(port string) int {
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%s/health", port))
+	if err != nil {
+		return 1
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 1
+	}
+	return 0
+}
+
 func main() {
+	healthcheck := flag.Bool("healthcheck", false, "run local /health check and exit")
+	flag.Parse()
+
 	port := getEnv("PORT", "8080")
+	if *healthcheck {
+		os.Exit(runHealthcheck(port))
+	}
+
 	apiGW := os.Getenv("API_GATEWAY_URL")
 	catalogDefault := "http://localhost:8081"
 	ordersDefault := "http://localhost:8082"

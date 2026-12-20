@@ -23,4 +23,8 @@ COPY --from=builder /out/frontend-service /app/frontend-service
 
 USER nonroot:nonroot
 EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+    CMD ["/app/frontend-service", "-healthcheck"]
+
 ENTRYPOINT ["/app/frontend-service"]
