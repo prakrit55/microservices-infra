@@ -15,7 +15,7 @@ inputs = {
 
   deployment_config_name        = "CodeDeployDefault.ECSCanary10Percent5Minutes"
   blue_termination_action       = "TERMINATE"
-  blue_termination_wait_minutes = 1440
+  blue_termination_wait_minutes = 5
 
   public_subnet_cidrs  = ["10.0.3.0/24", "10.0.4.0/24"]
   private_subnet_cidrs = ["10.0.12.0/24", "10.0.13.0/24"]

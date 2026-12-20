@@ -5,7 +5,7 @@ github_repository             = "your-github-org/your-repo-name"
 container_port                = 8080
 deployment_config_name        = "CodeDeployDefault.ECSCanary10Percent5Minutes" # Canary Blue/Green cutover
 blue_termination_action       = "TERMINATE"                                    # Or "KEEP_ALIVE" to never auto-delete Blue
-blue_termination_wait_minutes = 1440                                           # Wait 24h (click "Terminate original task set" in CodeDeploy whenever ready)
+blue_termination_wait_minutes = 5                                              # Wait 5m before terminating old Blue task set
 ecr_repository_name           = "enterprise-repo"                              # Manually created ECR repository
 create_oidc_provider          = false                                          # Reuses the GitHub OIDC provider created in dev
 
