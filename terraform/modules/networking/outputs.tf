@@ -54,28 +54,16 @@ output "vpc_link_sg_id" {
   value = aws_security_group.vpc_link_sg.id
 }
 
-output "vpc_endpoint_ecr_api_id" {
-  value = aws_vpc_endpoint.ecr_api.id
+output "nat_gateway_id" {
+  value = aws_nat_gateway.main.id
 }
 
-output "vpc_endpoint_ecr_dkr_id" {
-  value = aws_vpc_endpoint.ecr_dkr.id
-}
-
-output "vpc_endpoint_logs_id" {
-  value = aws_vpc_endpoint.logs.id
+output "nat_eip_public_ip" {
+  value = aws_eip.nat.public_ip
 }
 
 output "vpc_endpoint_s3_id" {
   value = aws_vpc_endpoint.s3.id
-}
-
-output "vpc_endpoint_secretsmanager_id" {
-  value = aws_vpc_endpoint.secretsmanager.id
-}
-
-output "vpc_endpoint_ssm_id" {
-  value = aws_vpc_endpoint.ssm.id
 }
 
 output "rds_sg_id" {

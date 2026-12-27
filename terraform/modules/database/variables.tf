@@ -18,6 +18,12 @@ variable "rds_sg_id" {
   type        = string
 }
 
+variable "rotation_days" {
+  description = "Number of days between automatic RDS-managed secret rotations"
+  type        = number
+  default     = 30
+}
+
 variable "db_name" {
   description = "Initial PostgreSQL database name"
   type        = string

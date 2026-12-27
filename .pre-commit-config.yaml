@@ -1,10 +1,29 @@
-# Pre-commit configuration to block secrets from being committed locally
+# Pre-commit configuration to block secrets and IaC misconfigurations locally
+exclude: '\.terragrunt-cache/'
+
 repos:
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.18.2
     hooks:
       - id: gitleaks
-        args: ["--config-path=.gitleaks.toml", "--verbose", "--redact"]
+        args: ["--config=.gitleaks.toml", "--verbose", "--redact"]
+
+  - repo: https://github.com/bridgecrewio/checkov.git
+    rev: 3.4.17
+    hooks:
+      - id: checkov
+        name: checkov-terraform
+        args: ["--config-file=.checkov.yaml", "--framework=terraform"]
+      - id: checkov
+        name: checkov-dockerfile
+        types: [file]
+        files: (^|/)(Dockerfile|.*\.Dockerfile|Dockerfile\..*)$
+        args: ["--config-file=.checkov.yaml", "--framework=dockerfile"]
+      - id: checkov
+        name: checkov-github-actions
+        types: [file]
+        files: ^\.github/workflows/.*\.ya?ml$
+        args: ["--config-file=.checkov.yaml", "--framework=github_actions"]
 
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v4.6.0

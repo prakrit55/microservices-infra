@@ -1,5 +1,5 @@
 # -----------------------------------------------------------------------------
-# Private Subnets & Route Table (No NAT Gateway — Isolated Backend Tier)
+# Private Subnets & Route Table (NAT Gateway Egress + S3 Gateway Endpoint)
 # -----------------------------------------------------------------------------
 locals {
   private_subnet_cidrs = length(var.private_subnet_cidrs) >= 2 ? var.private_subnet_cidrs : [
@@ -30,8 +30,36 @@ resource "aws_subnet" "private_2" {
   }
 }
 
+# -----------------------------------------------------------------------------
+# NAT Gateway (Public Subnet 1 -> Private Subnets Egress)
+# -----------------------------------------------------------------------------
+resource "aws_eip" "nat" {
+  domain = "vpc"
+
+  tags = {
+    Name = "${var.project_name}-nat-eip"
+  }
+}
+
+resource "aws_nat_gateway" "main" {
+  allocation_id     = aws_eip.nat.id
+  subnet_id         = aws_subnet.public_1.id
+  connectivity_type = "public"
+
+  depends_on = [aws_route_table_association.pub_1]
+
+  tags = {
+    Name = "${var.project_name}-nat-gw"
+  }
+}
+
 resource "aws_route_table" "private" {
   vpc_id = data.aws_vpc.existing.id
+
+  route {
+    cidr_block     = "0.0.0.0/0"
+    nat_gateway_id = aws_nat_gateway.main.id
+  }
 
   tags = {
     Name = "${var.project_name}-private-rt"
@@ -49,7 +77,7 @@ resource "aws_route_table_association" "priv_2" {
 }
 
 # -----------------------------------------------------------------------------
-# Security Groups for API Gateway VPC Link, Internal ALB, Backends & Endpoints
+# Security Groups for API Gateway VPC Link, Internal ALB & Backends
 # -----------------------------------------------------------------------------
 resource "aws_security_group" "vpc_link_sg" {
   name        = "${var.project_name}-vpc-link-sg"
@@ -131,27 +159,6 @@ resource "aws_security_group" "backend_ecs_tasks_sg" {
   }
 }
 
-resource "aws_security_group" "vpc_endpoints_sg" {
-  name        = "${var.project_name}-vpc-endpoints-sg"
-  description = "Allow HTTPS from private backend ECS tasks to AWS Interface Endpoints"
-  vpc_id      = var.vpc_id
-
-  ingress {
-    description     = "HTTPS from backend and frontend ECS tasks"
-    from_port       = 443
-    to_port         = 443
-    protocol        = "tcp"
-    security_groups = [aws_security_group.backend_ecs_tasks_sg.id, aws_security_group.ecs_tasks_sg.id]
-  }
-
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-}
-
 # -----------------------------------------------------------------------------
 # Internal Application Load Balancer (Private Subnets)
 # -----------------------------------------------------------------------------
@@ -164,47 +171,8 @@ resource "aws_lb" "internal" {
 }
 
 # -----------------------------------------------------------------------------
-# VPC Endpoints (ECR API, ECR DKR, CloudWatch Logs + S3 Gateway — No NAT)
+# S3 Gateway Endpoint (Keeps S3 & ECR Layer Traffic Off the NAT Gateway)
 # -----------------------------------------------------------------------------
-resource "aws_vpc_endpoint" "ecr_api" {
-  vpc_id              = var.vpc_id
-  service_name        = "com.amazonaws.${var.aws_region}.ecr.api"
-  vpc_endpoint_type   = "Interface"
-  subnet_ids          = [aws_subnet.private_1.id, aws_subnet.private_2.id]
-  security_group_ids  = [aws_security_group.vpc_endpoints_sg.id]
-  private_dns_enabled = true
-
-  tags = {
-    Name = "${var.project_name}-ecr-api-endpoint"
-  }
-}
-
-resource "aws_vpc_endpoint" "ecr_dkr" {
-  vpc_id              = var.vpc_id
-  service_name        = "com.amazonaws.${var.aws_region}.ecr.dkr"
-  vpc_endpoint_type   = "Interface"
-  subnet_ids          = [aws_subnet.private_1.id, aws_subnet.private_2.id]
-  security_group_ids  = [aws_security_group.vpc_endpoints_sg.id]
-  private_dns_enabled = true
-
-  tags = {
-    Name = "${var.project_name}-ecr-dkr-endpoint"
-  }
-}
-
-resource "aws_vpc_endpoint" "logs" {
-  vpc_id              = var.vpc_id
-  service_name        = "com.amazonaws.${var.aws_region}.logs"
-  vpc_endpoint_type   = "Interface"
-  subnet_ids          = [aws_subnet.private_1.id, aws_subnet.private_2.id]
-  security_group_ids  = [aws_security_group.vpc_endpoints_sg.id]
-  private_dns_enabled = true
-
-  tags = {
-    Name = "${var.project_name}-logs-endpoint"
-  }
-}
-
 resource "aws_vpc_endpoint" "s3" {
   vpc_id            = var.vpc_id
   service_name      = "com.amazonaws.${var.aws_region}.s3"
@@ -213,32 +181,6 @@ resource "aws_vpc_endpoint" "s3" {
 
   tags = {
     Name = "${var.project_name}-s3-gateway-endpoint"
-  }
-}
-
-resource "aws_vpc_endpoint" "secretsmanager" {
-  vpc_id              = var.vpc_id
-  service_name        = "com.amazonaws.${var.aws_region}.secretsmanager"
-  vpc_endpoint_type   = "Interface"
-  subnet_ids          = [aws_subnet.private_1.id, aws_subnet.private_2.id]
-  security_group_ids  = [aws_security_group.vpc_endpoints_sg.id]
-  private_dns_enabled = true
-
-  tags = {
-    Name = "${var.project_name}-secretsmanager-endpoint"
-  }
-}
-
-resource "aws_vpc_endpoint" "ssm" {
-  vpc_id              = var.vpc_id
-  service_name        = "com.amazonaws.${var.aws_region}.ssm"
-  vpc_endpoint_type   = "Interface"
-  subnet_ids          = [aws_subnet.private_1.id, aws_subnet.private_2.id]
-  security_group_ids  = [aws_security_group.vpc_endpoints_sg.id]
-  private_dns_enabled = true
-
-  tags = {
-    Name = "${var.project_name}-ssm-endpoint"
   }
 }
 

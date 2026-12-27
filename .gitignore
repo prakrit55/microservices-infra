@@ -1,5 +1,6 @@
-# Terraform
+# Terraform / Terragrunt
 **/.terraform/
+**/.terragrunt-cache/
 *.tfstate
 *.tfstate.*
 crash.log
@@ -10,6 +11,13 @@ override.tf.json
 *_override.tf.json
 .terraformrc
 terraform.rc
+.tofurc
+tofu.rc
+
+# Checkov local outputs
+checkov-results/
+checkov-app-results/
+checkov-tf-results/
 
 # OS / Editor
 .DS_Store

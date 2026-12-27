@@ -1,0 +1,25 @@
+# Checkov Configuration for IaC, Dockerfile & GitHub Actions Security Scanning
+# Shared across local CLI runs, pre-commit, and GitHub Actions workflows.
+# Note: Do not set `directory:` here so both `-d <dir>` (CLI/CI) and `-f <file>` (pre-commit) work without conflict.
+
+framework:
+  - terraform
+  - dockerfile
+  - github_actions
+
+# Regex patterns (escape dots so `\.terraform` does not match `terraform/`).
+# Avoid quantifiers (?, *, +) and brackets due to a regex bug in Checkov's module_finder.py.
+skip-path:
+  - '\.terraform'
+  - '\.terragrunt-cache'
+  - 'terraform/tests'
+  - '^tests/'
+  - 'docs/'
+
+download-external-modules: false
+compact: true
+quiet: true
+
+# Matches the repository's existing Trivy config scan posture (non-blocking reporting).
+# Set to false once existing findings are remediated or explicitly skipped inline.
+soft-fail: true

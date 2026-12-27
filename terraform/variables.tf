@@ -157,7 +157,7 @@ variable "subdomain" {
 }
 
 # -----------------------------------------------------------------------------
-# Private Backend Microservices & API Gateway (No NAT)
+# Private Backend Microservices & API Gateway (NAT Gateway + S3 Gateway Endpoint)
 # -----------------------------------------------------------------------------
 variable "private_subnet_cidrs" {
   description = "CIDR blocks for private backend subnets (auto-derived from VPC CIDR if empty)"

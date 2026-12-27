@@ -88,6 +88,31 @@ jobs:
           output: '/tmp/trivy.log'
           exit-code: '0'
 
+      - name: Checkov Dockerfile & GitHub Actions Scan
+        id: checkov_app
+        uses: bridgecrewio/checkov-action@13f0728da4f4b0f911cd01a766dd929ba15d6604 # v12.3153.0
+        with:
+          directory: .
+          framework: dockerfile,github_actions
+          config_file: .checkov.yaml
+          output_format: cli,sarif
+          output_file_path: checkov-app-results
+          soft_fail: true
+
+      - name: Collect Checkov App Scan Log
+        if: always()
+        run: |
+          if [ -s checkov-app-results/results_cli.txt ]; then
+            tee /tmp/checkov-app.log < checkov-app-results/results_cli.txt
+          fi
+
+      - name: Upload Checkov App SARIF Results
+        if: always() && hashFiles('checkov-app-results/results_sarif.sarif') != ''
+        uses: github/codeql-action/upload-sarif@61cd654b0ac758aa1152c5dc14394473d3a4dce9 # v3
+        with:
+          sarif_file: checkov-app-results/results_sarif.sarif
+          category: checkov-app
+
       - name: Initialize CodeQL
         id: codeql_init
         uses: github/codeql-action/init@61cd654b0ac758aa1152c5dc14394473d3a4dce9 # v3
@@ -163,10 +188,11 @@ jobs:
             echo "| 80% Coverage Gate | ${{ steps.coverage.outcome }} |"
             echo "| Dependency Scan (govulncheck) | ${{ steps.govulncheck.outcome }} |"
             echo "| Trivy SCA | ${{ steps.trivy.outcome }} |"
+            echo "| Checkov (Dockerfiles & Actions) | ${{ steps.checkov_app.outcome }} |"
             echo "| CodeQL Analysis | ${{ steps.codeql_analyze.outcome }} |"
             echo "| CodeQL Quality Gate | ${{ steps.codeql_gate.outcome }} |"
             echo ""
-            for log in /tmp/lint.log /tmp/test.log /tmp/coverage.log /tmp/govulncheck.log /tmp/trivy.log /tmp/codeql.log; do
+            for log in /tmp/lint.log /tmp/test.log /tmp/coverage.log /tmp/govulncheck.log /tmp/trivy.log /tmp/checkov-app.log /tmp/codeql.log; do
               if [ -s "$log" ]; then
                 name=$(basename "$log" .log)
                 echo "<details><summary>${name} output</summary>"
@@ -184,7 +210,7 @@ jobs:
           gh pr comment "$PR_NUMBER" --edit-last --body-file /tmp/pr-report.md || gh pr comment "$PR_NUMBER" --body-file /tmp/pr-report.md
 
   terraform-checks:
-    name: Terraform Checks (prod)
+    name: OpenTofu Checks (prod)
     runs-on: ubuntu-latest
     environment: prod
 
@@ -192,24 +218,25 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Set up Terraform
-        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
+      - name: Set up OpenTofu
+        uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
         with:
-          terraform_wrapper: false
+          tofu_version: 'latest'
+          tofu_wrapper: false
 
-      - name: Terraform Format & Validate
+      - name: OpenTofu Format & Validate
         id: tf_validate
         run: |
           set -o pipefail
-          terraform -chdir=terraform fmt -check -recursive 2>&1 | tee /tmp/tf-fmt.log
-          terraform -chdir=terraform init -backend=false -no-color 2>&1 | tee /tmp/tf-init.log
-          terraform -chdir=terraform validate -no-color 2>&1 | tee -a /tmp/tf-validate.log
+          tofu -chdir=terraform fmt -check -recursive 2>&1 | tee /tmp/tf-fmt.log
+          tofu -chdir=terraform init -backend=false -no-color 2>&1 | tee /tmp/tf-init.log
+          tofu -chdir=terraform validate -no-color 2>&1 | tee -a /tmp/tf-validate.log
 
-      - name: Terraform Native Tests (Mocked Plan)
+      - name: OpenTofu Native Tests (Mocked Plan)
         id: tf_test
         run: |
           set -o pipefail
-          terraform -chdir=terraform test -no-color 2>&1 | tee /tmp/tf-test.log
+          tofu -chdir=terraform test -no-color 2>&1 | tee /tmp/tf-test.log
 
       - name: Set up TFLint
         uses: terraform-linters/setup-tflint@6e87008f9dd1fe3e34e66aca6c97b4a69f72a7f4 # v4
@@ -231,6 +258,31 @@ jobs:
           output: '/tmp/tf-trivy.log'
           exit-code: '0'
 
+      - name: Checkov Terraform IaC Scan
+        id: tf_checkov
+        uses: bridgecrewio/checkov-action@13f0728da4f4b0f911cd01a766dd929ba15d6604 # v12.3153.0
+        with:
+          directory: terraform
+          framework: terraform
+          config_file: .checkov.yaml
+          output_format: cli,sarif
+          output_file_path: checkov-tf-results
+          soft_fail: true
+
+      - name: Collect Checkov Terraform Scan Log
+        if: always()
+        run: |
+          if [ -s checkov-tf-results/results_cli.txt ]; then
+            tee /tmp/tf-checkov.log < checkov-tf-results/results_cli.txt
+          fi
+
+      - name: Upload Checkov Terraform SARIF Results
+        if: always() && hashFiles('checkov-tf-results/results_sarif.sarif') != ''
+        uses: github/codeql-action/upload-sarif@61cd654b0ac758aa1152c5dc14394473d3a4dce9 # v3
+        with:
+          sarif_file: checkov-tf-results/results_sarif.sarif
+          category: checkov-terraform
+
       - name: Configure AWS Credentials via OIDC
         if: env.AWS_ROLE_TO_ASSUME != ''
         env:
@@ -241,17 +293,17 @@ jobs:
           aws-region: us-east-1
           audience: sts.amazonaws.com
 
-      - name: Terraform Plan (prod)
+      - name: OpenTofu Plan (prod)
         id: tf_plan
         if: env.AWS_ROLE_TO_ASSUME != ''
         env:
           AWS_ROLE_TO_ASSUME: ${{ secrets.AWS_ROLE_TO_ASSUME }}
         run: |
           set -o pipefail
-          terraform -chdir=terraform init -reconfigure -backend-config="key=prod/terraform.tfstate" -no-color 2>&1 | tee /tmp/tf-plan.log
-          terraform -chdir=terraform plan -var-file="prod.tfvars" -no-color 2>&1 | tee -a /tmp/tf-plan.log
+          tofu -chdir=terraform init -reconfigure -backend-config="key=prod/terraform.tfstate" -no-color 2>&1 | tee /tmp/tf-plan.log
+          tofu -chdir=terraform plan -var-file="prod.tfvars" -no-color 2>&1 | tee -a /tmp/tf-plan.log
 
-      - name: Report Terraform Checks on PR
+      - name: Report OpenTofu Checks on PR
         if: always()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -261,20 +313,21 @@ jobs:
         run: |
           {
             if [ "$JOB_STATUS" = "success" ]; then
-              echo "## Terraform Checks Passed (prod)"
+              echo "## OpenTofu Checks Passed (prod)"
             else
-              echo "## Terraform Checks Failed (prod: ${JOB_STATUS})"
+              echo "## OpenTofu Checks Failed (prod: ${JOB_STATUS})"
             fi
             echo ""
             echo "| Check | Outcome |"
             echo "| :--- | :--- |"
             echo "| Format & Validate | ${{ steps.tf_validate.outcome }} |"
-            echo "| Terraform Tests | ${{ steps.tf_test.outcome }} |"
+            echo "| OpenTofu Tests | ${{ steps.tf_test.outcome }} |"
             echo "| TFLint | ${{ steps.tflint.outcome }} |"
             echo "| Trivy IaC Scan | ${{ steps.tf_trivy.outcome }} |"
-            echo "| Terraform Plan (prod) | ${{ steps.tf_plan.outcome }} |"
+            echo "| Checkov IaC Scan | ${{ steps.tf_checkov.outcome }} |"
+            echo "| OpenTofu Plan (prod) | ${{ steps.tf_plan.outcome }} |"
             echo ""
-            for log in /tmp/tf-test.log /tmp/tflint.log /tmp/tf-trivy.log /tmp/tf-plan.log; do
+            for log in /tmp/tf-test.log /tmp/tflint.log /tmp/tf-trivy.log /tmp/tf-checkov.log /tmp/tf-plan.log; do
               if [ -s "$log" ]; then
                 name=$(basename "$log" .log)
                 echo "<details><summary>${name} (prod) output</summary>"

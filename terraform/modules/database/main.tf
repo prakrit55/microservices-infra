@@ -3,7 +3,7 @@ locals {
 }
 
 # -----------------------------------------------------------------------------
-# RDS PostgreSQL (Private Subnets, Encrypted, Secrets Manager Managed Password)
+# RDS PostgreSQL (Private Subnets, Encrypted, RDS-Managed Secret & Rotation)
 # -----------------------------------------------------------------------------
 resource "aws_db_subnet_group" "main" {
   name       = "${var.project_name}-${var.environment}-db-subnets"
@@ -41,5 +41,14 @@ resource "aws_db_instance" "main" {
 
   tags = {
     Name = "${var.project_name}-${var.environment}-postgres"
+  }
+}
+
+# AWS-managed rotation schedule (no Lambda required when manage_master_user_password = true)
+resource "aws_secretsmanager_secret_rotation" "db_master" {
+  secret_id = aws_db_instance.main.master_user_secret[0].secret_arn
+
+  rotation_rules {
+    automatically_after_days = var.rotation_days
   }
 }

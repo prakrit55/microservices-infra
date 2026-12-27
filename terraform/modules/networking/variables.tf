@@ -26,7 +26,7 @@ variable "container_port" {
 }
 
 variable "aws_region" {
-  description = "AWS region for VPC Interface and Gateway Endpoints"
+  description = "AWS region for the S3 Gateway VPC Endpoint"
   type        = string
   default     = "us-east-1"
 }

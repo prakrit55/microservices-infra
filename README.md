@@ -1,6 +1,6 @@
 # AWS ECS Fargate Microservices & DevSecOps Platform
 
-A production-ready microservices platform built with **Go**, **HTMX + React 18**, **Docker (Distroless)**, **Terraform & Terragrunt**, and **GitHub Actions (OIDC)** on **Amazon ECS Fargate**.
+A production-ready microservices platform built with **Go**, **HTMX + React 18**, **Docker (Distroless)**, **OpenTofu & Terragrunt**, and **GitHub Actions (OIDC)** on **Amazon ECS Fargate**.
 
 ---
 
@@ -18,14 +18,16 @@ flowchart TB
     APIGW --> VPCLink["VPC Link (Private Subnets)"]
     VPCLink --> IntALB["Internal ALB (:80 / :8080 Test)"]
 
-    IntALB -->|"/api/catalog/*"| Catalog["catalog-svc (Go :8081)\nPrivate Subnets · No NAT"]
-    IntALB -->|"/api/orders/*"| Orders["orders-svc (Go :8082)\nPrivate Subnets · No NAT"]
+    IntALB -->|"/api/catalog/*"| Catalog["catalog-svc (Go :8081)\nPrivate Subnets · NAT Gateway"]
+    IntALB -->|"/api/orders/*"| Orders["orders-svc (Go :8082)\nPrivate Subnets · NAT Gateway"]
 
     Catalog --> RDS["RDS PostgreSQL 16\n(Private Subnets · Secrets Manager)"]
     Orders --> RDS
 
-    Catalog -.->|"PrivateLink (No NAT)"| VPCE["VPC Endpoints:\nECR API · ECR DKR · CloudWatch Logs\nSSM · Secrets Manager · S3 Gateway"]
-    Orders -.-> VPCE
+    Catalog -.->|"Outbound AWS & Internet"| NAT["NAT Gateway\n(Public Subnet 1 + EIP)"]
+    Orders -.-> NAT
+    Catalog -.->|"Free S3 / ECR Layers"| S3GW["S3 Gateway\nVPC Endpoint"]
+    Orders -.-> S3GW
 ```
 
 ### Key Features
@@ -33,12 +35,12 @@ flowchart TB
   - **`services/frontend` (`:8080`)**: Go `html/template` + **HTMX** server-rendered partials + **React 18** interactive Order Builder, deployed in **public subnets** behind the Public ALB.
   - **`services/catalog` (`:8081`)**: Go REST microservice with PostgreSQL persistence (`catalog_items` table + in-memory fallback for local dev/tests).
   - **`services/orders` (`:8082`)**: Go REST microservice with PostgreSQL persistence (`orders` table + JSONB line items + in-memory fallback).
-- **NAT-Less Private Backend Tier**: Backend ECS tasks and RDS PostgreSQL run in isolated private subnets with **no NAT Gateway**, using AWS Interface/Gateway VPC Endpoints (`ecr.api`, `ecr.dkr`, `logs`, `secretsmanager`, `ssm`, `s3`) for image pulls, logging, and secrets.
+- **Private Backend Tier (NAT Gateway + S3 Gateway Endpoint)**: Backend ECS tasks and RDS PostgreSQL run in private subnets with outbound AWS/API access routed through a **NAT Gateway** (Elastic IP in Public Subnet 1), while keeping the **S3 Gateway VPC Endpoint** integrated for direct S3/ECR layer pulls.
 - **Single Shared ECS Cluster, Mixed Deployment Strategies**:
   - **Dev**: ECS Rolling Updates with circuit breaker rollback.
   - **Prod**: Rolling Update for `frontend-svc`; **AWS CodeDeploy Canary (`CodeDeployDefault.ECSCanary10Percent5Minutes`)** via the Internal ALB (`:80` live / `:8080` test) for `catalog-svc` and `orders-svc`.
 - **Path-Based Routing via API Gateway + Internal ALB**: `api.prakriti.website` routes `/api/catalog*` and `/api/orders*` through an API Gateway v2 **VPC Link** to one Internal ALB.
-- **Matrix CI/CD (`.github/workflows/main.yml`)**: Security gates (Gitleaks, Trivy, Gosec, CodeQL, Go tests) followed by a 3-service matrix that builds, pushes to `enterprise-frontend`, `enterprise-catalog`, and `enterprise-orders` ECRs, and deploys directly to `prod`.
+- **Matrix CI/CD (`.github/workflows/main.yml`)**: Security gates (Gitleaks, Trivy, Checkov, Gosec, CodeQL, Go tests) followed by a 3-service matrix that builds, pushes to `enterprise-frontend`, `enterprise-catalog`, and `enterprise-orders` ECRs, and deploys directly to `prod`.
 
 ---
 
@@ -64,7 +66,7 @@ flowchart TB
 │   ├── tests/environments.tftest.hcl       # Offline mocked Terraform native tests
 │   └── modules/
 │       ├── security/                       # IAM roles, ECR lookup, SSM Parameter Store
-│       ├── networking/                     # Public & private subnets, ALBs, SGs, VPC Endpoints
+│       ├── networking/                     # Public & private subnets, NAT Gateway, ALBs, SGs, S3 Gateway Endpoint
 │       ├── dns/                            # Route 53 Alias records + wildcard ACM (*.prakriti.website)
 │       ├── database/                       # RDS PostgreSQL 16 (private subnets, Secrets Manager)
 │       ├── backend_microservices/          # Shared ECS cluster, Internal ALB rules, CodeDeploy Canary
@@ -110,9 +112,10 @@ cd services/frontend; go test -v ./...
 
 ---
 
-## Infrastructure Deployment (Terragrunt / Terraform)
+## Infrastructure Deployment (Terragrunt / OpenTofu)
 
 ### Prerequisites
+- **OpenTofu `>= 1.10.0`**: Required for native S3 state locking (`use_lockfile = true`). If Terraform is also installed, set `TG_TF_PATH=tofu` (or `TERRAGRUNT_TFPATH=tofu`) when running Terragrunt.
 - **AWS OIDC Role**: `github-actions-ecs-deploy-role` trusting `prakrit55/microservices-infra` (`ref:refs/heads/main`, `dev`, `prod`, `production`).
 - **GitHub Repository Secret**: `AWS_ROLE_TO_ASSUME` = `arn:aws:iam::271643857832:role/github-actions-ecs-deploy-role`.
 - **ECR Repositories**: `enterprise-frontend`, `enterprise-catalog`, `enterprise-orders` in `us-east-1`.
@@ -134,11 +137,24 @@ terragrunt plan
 terragrunt apply
 ```
 
-### Offline Terraform Validation & Tests
+### Offline OpenTofu Validation & Tests
 
 ```powershell
 cd terraform
-terraform fmt -recursive -check
-terraform validate
-terraform test
+tofu fmt -recursive -check
+tofu validate
+tofu test
+```
+
+### Local Checkov Security Scan (IaC, Dockerfiles & GitHub Actions)
+
+```powershell
+# Scan all configured frameworks using .checkov.yaml
+checkov -d . --config-file .checkov.yaml
+
+# Scan OpenTofu / Terraform configs only
+checkov -d terraform --framework terraform --config-file .checkov.yaml
+
+# Scan Dockerfiles only
+checkov -d . --framework dockerfile --config-file .checkov.yaml
 ```

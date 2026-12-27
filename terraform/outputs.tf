@@ -90,14 +90,17 @@ output "frontend_ecs_service_name" {
   value = module.frontend_ecs.frontend_service_name
 }
 
+output "nat_gateway_id" {
+  value = module.networking.nat_gateway_id
+}
+
+output "nat_eip_public_ip" {
+  value = module.networking.nat_eip_public_ip
+}
+
 output "vpc_endpoint_ids" {
   value = {
-    ecr_api        = module.networking.vpc_endpoint_ecr_api_id
-    ecr_dkr        = module.networking.vpc_endpoint_ecr_dkr_id
-    logs           = module.networking.vpc_endpoint_logs_id
-    s3             = module.networking.vpc_endpoint_s3_id
-    secretsmanager = module.networking.vpc_endpoint_secretsmanager_id
-    ssm            = module.networking.vpc_endpoint_ssm_id
+    s3 = module.networking.vpc_endpoint_s3_id
   }
 }
 

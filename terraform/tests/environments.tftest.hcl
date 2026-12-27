@@ -25,6 +25,17 @@ override_data {
   }
 }
 
+override_resource {
+  target = module.database.aws_db_instance.main
+  values = {
+    master_user_secret = [
+      {
+        secret_arn = "arn:aws:secretsmanager:us-east-1:271643857832:secret:rds!db-mock-123456"
+      }
+    ]
+  }
+}
+
 run "dev_rolling_plan" {
   command = plan
 
@@ -71,6 +82,26 @@ run "dev_rolling_plan" {
   assert {
     condition     = output.frontend_ecs_service_name == "enterprise-dev-frontend-svc"
     error_message = "Frontend ECS service name must be enterprise-dev-frontend-svc"
+  }
+
+  assert {
+    condition     = module.networking.aws_nat_gateway.main.connectivity_type == "public"
+    error_message = "Private subnets must use a public NAT Gateway for egress"
+  }
+
+  assert {
+    condition     = module.networking.aws_vpc_endpoint.s3.vpc_endpoint_type == "Gateway"
+    error_message = "S3 Gateway VPC Endpoint must remain integrated"
+  }
+
+  assert {
+    condition     = module.database.aws_db_instance.main.manage_master_user_password == true
+    error_message = "Dev RDS must use AWS-managed Secrets Manager credentials"
+  }
+
+  assert {
+    condition     = module.database.aws_secretsmanager_secret_rotation.db_master.rotation_rules[0].automatically_after_days == 30
+    error_message = "Dev RDS secret rotation must be enabled (30-day schedule)"
   }
 }
 
@@ -122,5 +153,25 @@ run "prod_blue_green_plan" {
   assert {
     condition     = output.frontend_codedeploy_deployment_group_name == "enterprise-prod-frontend-dg"
     error_message = "Prod environment must create Frontend CodeDeploy deployment group"
+  }
+
+  assert {
+    condition     = module.networking.aws_nat_gateway.main.connectivity_type == "public"
+    error_message = "Private subnets must use a public NAT Gateway for egress"
+  }
+
+  assert {
+    condition     = module.networking.aws_vpc_endpoint.s3.vpc_endpoint_type == "Gateway"
+    error_message = "S3 Gateway VPC Endpoint must remain integrated"
+  }
+
+  assert {
+    condition     = module.database.aws_db_instance.main.manage_master_user_password == true
+    error_message = "Prod RDS must use AWS-managed Secrets Manager credentials"
+  }
+
+  assert {
+    condition     = module.database.aws_secretsmanager_secret_rotation.db_master.rotation_rules[0].automatically_after_days == 30
+    error_message = "Prod RDS secret rotation must be enabled (30-day schedule)"
   }
 }
